@@ -821,6 +821,8 @@ pub struct Session {
     pub automask: crate::sculpt_automask_settings::AutomaskSettings,
     stroke: Option<Active>,
     pub adjust: Option<Adjust>,
+    /// The Multires session of the last stroke, kept for the next one on the same object (`multires_get_level`).
+    mr_cache: Option<(u32, crate::multires_sculpt::MultiresSculpt)>,
 }
 
 impl Session {
@@ -886,8 +888,10 @@ impl Session {
                 active.layer = scene.sculpt_mesh_mut(id).map(|m| Layer::begin(m));
             }
             if matches!(brush, Brush::Draw | Brush::Smooth | Brush::Flatten | Brush::Fill | Brush::Scrape) && active.details.is_none() {
+                let mut slot = self.mr_cache.take().filter(|(cid, _)| *cid == id).map(|(_, ms)| ms);
                 active.multires = scene.multires_parts_mut(id).and_then(|(base, stack)| {
-                    let mut ms = crate::multires_sculpt::MultiresSculpt::new(base, stack, 256)?;
+                    crate::multires_sculpt::MultiresSculpt::reuse_or_new(&mut slot, base, stack, 256).then_some(())?;
+                    let mut ms = slot.take()?;
                     ms.begin_stroke(stack);
                     Some(Box::new(ms))
                 });
@@ -1078,8 +1082,11 @@ impl Session {
 
     pub fn end_stroke(&mut self, scene: &mut Scene) {
         if let Some(mut a) = self.stroke.take() {
-            if let Some(step) = a.multires.as_mut().and_then(|ms| ms.end_stroke()) {
-                scene.push_stroke_undo(a.id, a.multires_mod, step);
+            if let Some(mut ms) = a.multires.take() {
+                if let Some(step) = ms.end_stroke() {
+                    scene.push_stroke_undo(a.id, a.multires_mod, step);
+                }
+                self.mr_cache = Some((a.id, *ms));
             }
         }
     }

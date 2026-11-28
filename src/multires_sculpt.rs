@@ -20,6 +20,8 @@ pub struct MultiresSculpt {
     adj: sculpt::Topo,
     shadow: Vec<[f32; 3]>,
     undo: Option<StrokeUndo>,
+    /// Face count of the base mesh the tables were built for.
+    base_faces: usize,
 }
 
 impl MultiresSculpt {
@@ -36,7 +38,30 @@ impl MultiresSculpt {
         let adj = sculpt::adjacency(&mesh);
         let mask = vec![0.0; mesh.verts.len()];
         let shadow = mesh.verts.clone();
-        Some(MultiresSculpt { eval, sharing, mesh, mask, adj, shadow, undo: None })
+        Some(MultiresSculpt { eval, sharing, mesh, mask, adj, shadow, undo: None, base_faces: base.faces.len() })
+    }
+
+    /// The level the session evaluates (the stored top level).
+    pub fn level(&self) -> usize {
+        self.eval.level()
+    }
+
+    /// Keeps `slot` when it already holds a session of the stored top level of `stack` for a base mesh with the same
+    /// face count, re-reading the grids (they may have changed since); otherwise builds a new one (`multires_get_level`
+    /// changes the level only on a level change, so switching back and forth does not rebuild the chunk tables).
+    /// Returns whether a session is available (false at level 0).
+    pub fn reuse_or_new(slot: &mut Option<MultiresSculpt>, base: &Mesh, stack: &LayerStack, chunk_faces: usize) -> bool {
+        let top = stack.top_level();
+        match slot {
+            Some(ms) if top > 0 && ms.level() == top && ms.base_faces == base.faces.len() => {
+                ms.resync(stack);
+                true
+            }
+            _ => {
+                *slot = MultiresSculpt::new(base, stack, chunk_faces);
+                slot.is_some()
+            }
+        }
     }
 
     /// The evaluated vertices at the top level.
@@ -109,6 +134,23 @@ mod tests {
         assert_eq!(s.layers[1], detail_before, "other layers unchanged");
         let full = s.evaluate(&base, 2).verts;
         assert!(ms.verts().iter().zip(&full).all(|(a, b)| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)), "cache equals full evaluation");
+    }
+
+    #[test]
+    fn the_session_is_reused_for_the_same_level_and_rebuilt_for_a_new_one() {
+        let (base, mut s, ms) = setup(2);
+        let mut slot = Some(ms);
+        let before = slot.as_ref().unwrap().eval.chunk_count();
+        slot.as_mut().unwrap().mask[0] = 0.5; /* marker that survives only when the session is kept */
+        assert!(MultiresSculpt::reuse_or_new(&mut slot, &base, &s, 2));
+        assert_eq!(slot.as_ref().unwrap().mask[0], 0.5, "kept");
+        assert_eq!(slot.as_ref().unwrap().eval.chunk_count(), before);
+        s.add_level();
+        assert!(MultiresSculpt::reuse_or_new(&mut slot, &base, &s, 2));
+        assert_eq!(slot.as_ref().unwrap().level(), 3);
+        assert_eq!(slot.as_ref().unwrap().mask[0], 0.0, "rebuilt");
+        let mut none = None;
+        assert!(!MultiresSculpt::reuse_or_new(&mut none, &base, &LayerStack::new(base.faces.iter().map(|f| f.len()).sum()), 2), "level 0");
     }
 
     #[test]
