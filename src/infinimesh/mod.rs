@@ -4,4 +4,5 @@
 //! The shaders are copied verbatim from that repository's `src/*.wgsl`; see docs/INFINIMESH_INTEGRATION_MAP.md.
 #![allow(dead_code)]
 
+pub mod patch;
 pub mod shaders;
