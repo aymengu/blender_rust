@@ -229,6 +229,7 @@ impl Modifier {
             Modifier::shrinkwrap(),
             Modifier::boolean(),
             Modifier::subsurf(),
+            Modifier::multires(0),
         ]
     }
 
@@ -882,11 +883,11 @@ mod tests {
     #[test]
     fn the_catalog_has_every_kind_once() {
         let c = Modifier::catalog();
-        assert_eq!(c.len(), 22);
+        assert_eq!(c.len(), 23);
         let mut names: Vec<&str> = c.iter().map(|m| m.label()).collect();
         names.sort();
         names.dedup();
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 23);
         /* Every entry evaluates on a cube without panicking. */
         for m in &c {
             let _ = m.apply(&Mesh::cube(2.0));

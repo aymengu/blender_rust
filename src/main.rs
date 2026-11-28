@@ -65,6 +65,8 @@ mod multires;
 mod multires_evaluate;
 mod multires_chunks;
 mod multires_layers;
+mod multires_layers_ui;
+mod multires_panel;
 mod multires_mdisps;
 mod multires_settings;
 mod multires_reshape_vertcos;
