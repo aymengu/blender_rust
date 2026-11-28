@@ -17,6 +17,11 @@ pub enum Action {
     ToggleVisible(usize),
     /// Mouse wheel / arrows on the strength field of a row: notches of `STRENGTH_STEP`, clamped to 0..=1.
     Strength(usize, i32),
+    /// Dragging the factor field (`ui_do_but_NUM` / slider): the strength in whole percent, 0..=100.
+    StrengthTo(usize, i32),
+    /// Double click on the name (`UI_BUT_TEXTEDIT` of the list row): the window opens a text field; the typed
+    /// name is applied with `rename`.
+    StartRename(usize),
     Add,
     Remove,
     Move(Move),
@@ -80,6 +85,24 @@ pub fn click(cells: &[Cell], xy: [i32; 2]) -> Option<Action> {
     }
 }
 
+/// Strength after dragging the factor field `dx` px (a drag over the whole field is the full range 0..1, as in a
+/// slider `UI_BTYPE_NUM_SLIDER`), starting from `start`, rounded to whole percent and clamped.
+pub fn drag_strength(start: f32, dx: i32, field_width: i32) -> f32 {
+    let v = start + dx as f32 / field_width.max(1) as f32;
+    ((v * 100.0).round() / 100.0).clamp(0.0, 1.0)
+}
+
+/// The typed name of row `i` (`BLI_uniquename` keeps it unique); false for an empty name or a bad row.
+pub fn rename(stack: &mut LayerStack, i: usize, name: &str) -> bool {
+    let name = name.trim();
+    if i >= stack.layers.len() || name.is_empty() {
+        return false;
+    }
+    let before = stack.layers[i].name.clone();
+    stack.rename(i, name);
+    stack.layers[i].name != before
+}
+
 /// Runs an action on the stack; true when something changed.
 pub fn apply(stack: &mut LayerStack, action: Action) -> bool {
     match action {
@@ -97,6 +120,12 @@ pub fn apply(stack: &mut LayerStack, action: Action) -> bool {
             let v = v.clamp(0.0, 1.0);
             let changed = v != *s;
             *s = v;
+            changed
+        }
+        Action::StrengthTo(i, pct) if i < stack.layers.len() => {
+            let v = (pct.clamp(0, 100) as f32) / 100.0;
+            let changed = stack.layers[i].strength != v;
+            stack.layers[i].strength = v;
             changed
         }
         Action::Add => {
@@ -201,5 +230,23 @@ mod tests {
         let cells = layout(&s, 0, 200, 0, 20);
         assert_eq!(click(&cells, [500, 5]), None);
         assert_eq!(click(&cells, [5, 70]), None);
+    }
+
+    #[test]
+    fn dragging_the_factor_maps_pixels_to_a_clamped_strength_and_rename_keeps_names_unique() {
+        assert_eq!(drag_strength(0.5, 30, 100), 0.8);
+        assert_eq!(drag_strength(0.5, 500, 100), 1.0);
+        assert_eq!(drag_strength(0.5, -500, 100), 0.0);
+        assert_eq!(drag_strength(0.0, 1, 0), 1.0, "zero width does not divide by zero");
+        let mut s = two_layers();
+        assert!(apply(&mut s, Action::StrengthTo(0, 35)));
+        assert_eq!(s.layers[0].strength, 0.35);
+        assert!(!apply(&mut s, Action::StrengthTo(0, 35)));
+        assert!(rename(&mut s, 1, "  Sculpt  "));
+        assert_eq!(s.layers[1].name, "Sculpt");
+        assert!(rename(&mut s, 0, "Sculpt"));
+        assert_eq!(s.layers[0].name, "Sculpt.001");
+        assert!(!rename(&mut s, 0, "   ") && !rename(&mut s, 9, "x"));
+        assert!(!apply(&mut s, Action::StartRename(0)), "the window handles it");
     }
 }

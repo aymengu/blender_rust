@@ -128,7 +128,8 @@ impl LayerStack {
     pub fn rename(&mut self, i: usize, name: &str) {
         if i < self.layers.len() && !name.is_empty() {
             let unique = {
-                let others = LayerStack { layers: self.layers.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, l)| l.clone()).collect(), ..self.clone() };
+                let mut others = self.without_grids();
+                others.layers.remove(i);
                 others.unique_name(name)
             };
             self.layers[i].name = unique;
