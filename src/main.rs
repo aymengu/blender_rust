@@ -64,6 +64,7 @@ mod graph_transform;
 mod multires;
 mod multires_evaluate;
 mod multires_chunks;
+mod multires_layers;
 mod multires_mdisps;
 mod multires_settings;
 mod multires_reshape_vertcos;
