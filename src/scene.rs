@@ -1322,6 +1322,11 @@ impl Scene {
     /// Appends `m` to the active object's stack and makes it the active modifier.
     pub fn panel_add_modifier(&mut self, m: Modifier) -> bool {
         self.edit_active_object(|o| {
+            /* Multires stores one displacement grid per face corner of the base mesh. */
+            let m = match (&m, &o.data) {
+                (Modifier::Multires(_), ObjectData::Mesh(me)) => Modifier::multires(me.faces.iter().map(|f| f.len()).sum()),
+                _ => m,
+            };
             o.modifiers.push(m);
             o.active_modifier = o.modifiers.len() - 1;
             true
@@ -3910,5 +3915,15 @@ mod tests {
         assert!(s.undo());
         let o = &s.objects[s.index_of(orig).unwrap()];
         assert!(o.modifiers.is_empty() && o.subsurf == 0);
+    }
+
+    #[test]
+    fn multires_added_from_the_panel_gets_grids_for_the_mesh() {
+        let mut s = Scene::startup();
+        s.active = s.objects.iter().find(|o| o.mesh().is_some()).map(|o| o.id);
+        assert!(s.panel_add_modifier(Modifier::multires(0)));
+        let o = &s.objects[s.index_of(s.active.unwrap()).unwrap()];
+        let corners: usize = o.mesh().unwrap().faces.iter().map(|f| f.len()).sum();
+        assert_eq!(o.modifiers.last(), Some(&Modifier::multires(corners)));
     }
 }
