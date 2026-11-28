@@ -160,6 +160,7 @@ mod taa;
 mod material_tab_layout;
 mod math_ray_aabb;
 mod mesh;
+mod infinimesh;
 #[allow(dead_code)]
 mod mesh_bevel_edge;
 mod mesh_bevel_meet;
