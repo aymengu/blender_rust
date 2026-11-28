@@ -102,6 +102,8 @@ pub struct HeaderMenu {
     pub sub: Option<usize>,
     /// What `VIEW3D_MT_view.draw` reads (only used by `Which::View`).
     pub view: crate::view_menu::ViewState,
+    /// RNA type of the active object (only used by `Which::Object`).
+    pub object_type: Option<&'static str>,
 }
 
 pub struct Panels {
@@ -118,6 +120,7 @@ impl HeaderMenu {
             anchor,
             sub: None,
             view: Default::default(),
+            object_type: None,
         }
     }
 
@@ -125,6 +128,7 @@ impl HeaderMenu {
     fn rows(&self, dyntopo: bool) -> Vec<Row> {
         match self.which {
             Which::View => crate::view_menu::rows(&self.view),
+            Which::Object => crate::object_menu::rows(self.object_type),
             w => rows_of(w, dyntopo),
         }
     }
@@ -350,5 +354,22 @@ mod tests {
             c => panic!("{c:?}"),
         }
         assert!(!enabled(&Row::Operator { idname: "object.select_pattern", label: "Select Pattern...", props: &[], checkbox: None }));
+    }
+
+    #[test]
+    fn object_menu_opens_its_submenus_and_follows_the_active_object_type() {
+        let u = user();
+        let mut m = HeaderMenu::open(Which::Object, [100, 800]);
+        m.mouse_move(&u, WIN, false, row_pos(&m, "Parent"));
+        assert_eq!(m.panels(&u, WIN, false).sub.unwrap().0.len(), crate::object_menu::PARENT.len());
+        m.mouse_move(&u, WIN, false, row_pos(&m, "Apply"));
+        assert_eq!(m.panels(&u, WIN, false).sub.unwrap().0.len(), crate::object_menu::APPLY.len());
+        m.mouse_move(&u, WIN, false, row_pos(&m, "Clear"));
+        assert_eq!(m.panels(&u, WIN, false).sub.unwrap().0.len(), crate::object_menu::CLEAR.len());
+        let has_auto = |m: &HeaderMenu| m.panels(&u, WIN, false).root_rows.iter().any(|r| matches!(r, Row::Operator { label: "Shade Auto Smooth", .. }));
+        assert!(!has_auto(&m));
+        m.object_type = Some("MESH");
+        assert!(has_auto(&m));
+        assert_eq!(m.click(&u, WIN, false, [1390, 10]), Click::Closed);
     }
 }
