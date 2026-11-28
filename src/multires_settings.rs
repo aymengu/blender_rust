@@ -10,6 +10,7 @@
 
 use crate::mesh::Mesh;
 use crate::multires::Multires;
+use crate::multires_layers::LayerStack;
 use crate::multires_mdisps::MDisps;
 use crate::multires_subdivide::subdivide_grids;
 
@@ -187,6 +188,38 @@ impl MultiresSettings {
     }
 }
 
+/// The Multires modifier of an object: settings plus the displacement layers (`CD_MDISPS` role).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MultiresModifier {
+    pub settings: MultiresSettings,
+    pub layers: LayerStack,
+}
+
+impl MultiresModifier {
+    /// A default modifier (`init_data`: all levels 0) for a base mesh with `corners` face corners.
+    pub fn new(corners: usize) -> Self {
+        MultiresModifier { settings: MultiresSettings::default(), layers: LayerStack::new(corners) }
+    }
+
+    /// The Subdivide button: one more level in every layer, `totlvl` and the other levels follow.
+    pub fn subdivide(&mut self, _mode: SubdivideMode, sculpt_mode: bool) {
+        self.layers.add_level();
+        self.settings.levels.set_tot_level(self.layers.top_level() as i32, sculpt_mode);
+    }
+
+    /// `MOD_multires.cc` `modify_mesh()`: the input mesh subdivided to the viewport level with the layers
+    /// applied. A mesh whose corner count differs from the stored grids (an earlier modifier changed the
+    /// topology) is passed through, as Blender does when the grids no longer match.
+    pub fn apply(&self, mesh: &Mesh) -> Mesh {
+        let corners: usize = mesh.faces.iter().map(|f| f.len()).sum();
+        let level = self.settings.levels.level(false, false, None).max(0) as usize;
+        if level == 0 || self.layers.final_grids().len() != corners {
+            return mesh.clone();
+        }
+        self.layers.evaluate(mesh, level)
+    }
+}
+
 /// One level down: every second point of the grid (`multires_copy_grid()` with `skip = 2`).
 pub fn downsample(g: &MDisps) -> MDisps {
     let lvl = g.level();
@@ -259,5 +292,31 @@ mod tests {
         m.delete_higher();
         assert_eq!((m.levels.totlvl, m.levels.sculptlvl, m.levels.renderlvl), (1, 1, 1));
         assert_eq!(m.grids[0].level(), 1);
+    }
+}
+
+#[cfg(test)]
+mod modifier_tests {
+    use super::*;
+
+    #[test]
+    fn modifier_shows_the_viewport_level_and_zero_layers_equal_plain_subdivision() {
+        let cube = Mesh::cube(2.0);
+        let mut m = MultiresModifier::new(24);
+        assert_eq!(m.apply(&cube).verts, cube.verts);
+        m.subdivide(SubdivideMode::CatmullClark, false);
+        m.subdivide(SubdivideMode::CatmullClark, false);
+        assert_eq!(m.apply(&cube).verts, cube.subdivided(2).verts);
+        m.settings.levels.set_level(1);
+        assert_eq!(m.apply(&cube).verts, cube.subdivided(1).verts);
+    }
+
+    #[test]
+    fn topology_mismatch_passes_the_mesh_through() {
+        let cube = Mesh::cube(2.0);
+        let mut m = MultiresModifier::new(24);
+        m.subdivide(SubdivideMode::Linear, false);
+        let other = cube.subdivided(1);
+        assert_eq!(m.apply(&other).verts, other.verts);
     }
 }
