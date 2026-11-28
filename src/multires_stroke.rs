@@ -62,6 +62,11 @@ impl Sharing {
         Sharing { start, points }
     }
 
+    /// The corner grids that hold vertex `v`.
+    pub fn corners_of(&self, v: usize) -> impl Iterator<Item = usize> + '_ {
+        self.of(v).iter().map(|&(c, _)| c as usize)
+    }
+
     fn of(&self, v: usize) -> &[(u32, u32)] {
         &self.points[self.start[v] as usize..self.start[v + 1] as usize]
     }

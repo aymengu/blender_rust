@@ -1,0 +1,100 @@
+//! Sculpting on a Multires object (`SubdivCCG` role, `subdiv_ccg.cc`; `multires_subdiv.cc`): the brush runs on
+//! the evaluated mesh of the stored top level, and the vertices it moved are written into the grids of the active
+//! layer by `multires_stroke::stroke`, which re-evaluates only the chunks of the touched base faces. The session
+//! keeps the evaluated level (`ChunkedEval`), the shared-point table (`Sharing`) and a shadow copy of the
+//! positions, so a dab costs the brush work plus a position compare, not a re-evaluation of the whole mesh.
+
+use crate::mesh::Mesh;
+use crate::multires_chunks::ChunkedEval;
+use crate::multires_layers::LayerStack;
+use crate::multires_stroke::{stroke, Sharing, Touched};
+use crate::sculpt::{self, Brush};
+
+pub struct MultiresSculpt {
+    eval: ChunkedEval,
+    sharing: Sharing,
+    mesh: Mesh,
+    mask: Vec<f32>,
+    adj: sculpt::Topo,
+    shadow: Vec<[f32; 3]>,
+}
+
+impl MultiresSculpt {
+    /// A session at the stored top level of `stack` (`None` at level 0), chunks of `chunk_faces` base faces.
+    pub fn new(base: &Mesh, stack: &LayerStack, chunk_faces: usize) -> Option<MultiresSculpt> {
+        let top = stack.top_level();
+        if top == 0 {
+            return None;
+        }
+        let mut eval = ChunkedEval::new(base, top, chunk_faces);
+        eval.update_all(&stack.final_grids());
+        let sharing = Sharing::new(&eval);
+        let mesh = Mesh { verts: eval.verts.clone(), faces: eval.plain().faces.clone() };
+        let adj = sculpt::adjacency(&mesh);
+        let mask = vec![0.0; mesh.verts.len()];
+        let shadow = mesh.verts.clone();
+        Some(MultiresSculpt { eval, sharing, mesh, mask, adj, shadow })
+    }
+
+    /// The evaluated vertices at the top level.
+    pub fn verts(&self) -> &[[f32; 3]] {
+        &self.eval.verts
+    }
+
+    /// One dab; the moved vertices go into the active layer. `None` when nothing moved or the active layer cannot
+    /// show the stroke (hidden or strength 0): the mesh is then restored.
+    #[allow(clippy::too_many_arguments)]
+    pub fn dab(&mut self, stack: &mut LayerStack, brush: Brush, center: [f32; 3], radius: f32, strength: f32, invert: bool, symmetry: [bool; 3]) -> Option<Touched> {
+        sculpt::dab_masked(&mut self.mesh, &mut self.mask, &self.adj, brush, center, radius, strength, invert, symmetry);
+        let moved: Vec<usize> = (0..self.shadow.len()).filter(|&v| self.mesh.verts[v] != self.shadow[v]).collect();
+        let mut faces: Vec<usize> = moved.iter().flat_map(|&v| self.sharing.corners_of(v)).map(|c| self.eval.face_of_corner(c)).collect();
+        faces.sort_unstable();
+        faces.dedup();
+        let touched = if moved.is_empty() { None } else { stroke(stack, &mut self.eval, &self.sharing, &faces, &self.mesh.verts) };
+        match touched {
+            Some(_) => moved.iter().for_each(|&v| self.shadow[v] = self.mesh.verts[v]),
+            None => moved.iter().for_each(|&v| self.mesh.verts[v] = self.shadow[v]),
+        }
+        touched
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup(chunk: usize) -> (Mesh, LayerStack, MultiresSculpt) {
+        let base = Mesh::grid(4, 4, 2.0);
+        let mut s = LayerStack::new(base.faces.iter().map(|f| f.len()).sum());
+        s.add_level();
+        s.add_level();
+        s.add_layer("Detail");
+        s.active = 0;
+        let ms = MultiresSculpt::new(&base, &s, chunk).unwrap();
+        (base, s, ms)
+    }
+
+    #[test]
+    fn a_dab_changes_the_active_layer_and_only_the_touched_chunks() {
+        let (base, mut s, mut ms) = setup(1);
+        let detail_before = s.layers[1].clone();
+        let layer_before = s.layers[0].clone();
+        let total = ms.eval.chunk_count();
+        let t = ms.dab(&mut s, Brush::Draw, [-0.9, -0.9, 0.0], 0.35, 1.0, false, [false; 3]).expect("moved");
+        assert!(!t.chunks.is_empty() && t.chunks.len() < total, "{} of {total}", t.chunks.len());
+        assert_ne!(s.layers[0], layer_before);
+        assert_eq!(s.layers[1], detail_before, "other layers unchanged");
+        let full = s.evaluate(&base, 2).verts;
+        assert!(ms.verts().iter().zip(&full).all(|(a, b)| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)), "cache equals full evaluation");
+    }
+
+    #[test]
+    fn a_hidden_active_layer_rejects_the_dab_and_restores_the_mesh() {
+        let (_, mut s, mut ms) = setup(2);
+        s.layers[0].visible = false;
+        let before = ms.mesh.verts.clone();
+        assert!(ms.dab(&mut s, Brush::Draw, [0.0, 0.0, 0.0], 0.5, 1.0, false, [false; 3]).is_none());
+        assert_eq!(ms.mesh.verts, before);
+        assert!(MultiresSculpt::new(&Mesh::grid(3, 3, 1.0), &LayerStack::new(4), 2).is_none(), "level 0");
+    }
+}
