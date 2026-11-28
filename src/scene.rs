@@ -164,6 +164,8 @@ pub struct Object {
     pub face_sets: Vec<i32>,
     /// `SculptSession::pivot_pos`: the sculpt transform pivot (`sculpt_pivot.rs`).
     pub sculpt_pivot: [f32; 3],
+    /// Float custom properties (`IDProperty` group of the object), in insertion order (`object_tab_custom_props.rs`).
+    pub id_props: Vec<(String, f64)>,
     /// `Mesh::face_sets_color_default` / `face_sets_color_seed` (`SCULPT_OT_face_sets_randomize_colors`).
     pub face_sets_color_default: i32,
     pub face_sets_color_seed: i32,
@@ -407,6 +409,7 @@ impl Scene {
             mask: Vec::new(),
             face_sets: Vec::new(),
             sculpt_pivot: [0.0; 3],
+            id_props: Vec::new(),
             face_sets_color_default: 1,
             face_sets_color_seed: 0,
             vis: Default::default(),
@@ -1290,7 +1293,7 @@ impl Scene {
 
     // The properties editor panel acts on the active object (not on every selected one), like Blender's buttons.
 
-    fn edit_active_object(&mut self, f: impl FnOnce(&mut Object) -> bool) -> bool {
+    pub(crate) fn edit_active_object(&mut self, f: impl FnOnce(&mut Object) -> bool) -> bool {
         self.edit_active_object_impl(f, true)
     }
 
@@ -1322,10 +1325,37 @@ impl Scene {
     /// Appends `m` to the active object's stack and makes it the active modifier.
     pub fn panel_add_modifier(&mut self, m: Modifier) -> bool {
         self.edit_active_object(|o| {
+            /* Multires stores one displacement grid per face corner of the base mesh. */
+            let m = match (&m, &o.data) {
+                (Modifier::Multires(_), ObjectData::Mesh(me)) => Modifier::multires(me.faces.iter().map(|f| f.len()).sum()),
+                _ => m,
+            };
             o.modifiers.push(m);
             o.active_modifier = o.modifiers.len() - 1;
             true
         })
+    }
+
+    /// A Multires panel button on the active object's Multires modifier (the active modifier when it is one, else
+    /// the first); one undo step when it changed something. Reshape copies the shape of another selected mesh.
+    pub fn multires_run(&mut self, action: crate::multires_settings::Action, sculpt_mode: bool) -> Result<(), crate::multires_ops::Error> {
+        use crate::multires_ops::Error;
+        let active = self.active;
+        let second: Option<Vec<[f32; 3]>> = self.objects.iter().find(|o| o.selected && Some(o.id) != active).and_then(|o| {
+            let me = o.mesh()?;
+            Some(modifiers::evaluate_with(me, &o.modifiers, &modifiers::EvalCtx::default()).verts)
+        });
+        let mut result = Err(Error::Unsupported);
+        let changed = self.edit_active_object(|o| {
+            let is_mr = |m: &Modifier| matches!(m, Modifier::Multires(_));
+            let Some(idx) = Some(o.active_modifier).filter(|&i| o.modifiers.get(i).is_some_and(is_mr)).or_else(|| o.modifiers.iter().position(is_mr)) else { return false };
+            let ObjectData::Mesh(base) = &mut o.data else { return false };
+            let Modifier::Multires(m) = &mut o.modifiers[idx] else { return false };
+            result = crate::multires_ops::run(m, base, action, sculpt_mode, second.as_deref());
+            result.is_ok()
+        });
+        let _ = changed;
+        result
     }
 
     /// Makes modifier `i` of the active object the active one (not an undo step, as in Blender).
@@ -3910,5 +3940,33 @@ mod tests {
         assert!(s.undo());
         let o = &s.objects[s.index_of(orig).unwrap()];
         assert!(o.modifiers.is_empty() && o.subsurf == 0);
+    }
+
+    #[test]
+    fn multires_added_from_the_panel_gets_grids_for_the_mesh() {
+        let mut s = Scene::startup();
+        s.active = s.objects.iter().find(|o| o.mesh().is_some()).map(|o| o.id);
+        assert!(s.panel_add_modifier(Modifier::multires(0)));
+        let o = &s.objects[s.index_of(s.active.unwrap()).unwrap()];
+        let corners: usize = o.mesh().unwrap().faces.iter().map(|f| f.len()).sum();
+        assert_eq!(o.modifiers.last(), Some(&Modifier::multires(corners)));
+    }
+
+    #[test]
+    fn multires_buttons_run_on_the_active_object_with_undo() {
+        use crate::multires_settings::{Action as Op, SubdivideMode};
+        let mut s = Scene::startup();
+        s.active = s.objects.iter().find(|o| o.mesh().is_some()).map(|o| o.id);
+        assert_eq!(s.multires_run(Op::Subdivide(SubdivideMode::CatmullClark), false), Err(crate::multires_ops::Error::Unsupported), "no Multires modifier yet");
+        assert!(s.panel_add_modifier(Modifier::multires(0)));
+        assert_eq!(s.multires_run(Op::Subdivide(SubdivideMode::CatmullClark), false), Ok(()));
+        let level = |s: &Scene| match s.objects[s.index_of(s.active.unwrap()).unwrap()].modifiers.last() {
+            Some(Modifier::Multires(m)) => m.settings.levels.totlvl,
+            _ => -1,
+        };
+        assert_eq!(level(&s), 1);
+        assert_eq!(s.multires_run(Op::Reshape, false), Err(crate::multires_ops::Error::NoSecondObject));
+        assert!(s.undo());
+        assert_eq!(level(&s), 0);
     }
 }

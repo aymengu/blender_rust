@@ -52,7 +52,7 @@ pub const CATEGORIES: [(&str, &[Entry]); 5] = [
         ("Edge Split", Some("Edge Split"), "MOD_EDGESPLIT"),
         ("Mask", None, "MOD_MASK"),
         ("Mirror", Some("Mirror"), "MOD_MIRROR"),
-        ("Multiresolution", None, "MOD_MULTIRES"),
+        ("Multiresolution", Some("Multires"), "MOD_MULTIRES"),
         ("Remesh", Some("Remesh"), "MOD_REMESH"),
         ("Scatter on Surface", None, "MOD_SCATTER_ON_SURFACE"),
         ("Screw", Some("Screw"), "MOD_SCREW"),

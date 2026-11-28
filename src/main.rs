@@ -39,6 +39,7 @@ mod font;
 mod frame_range;
 #[allow(dead_code)]
 mod buttons_context;
+mod object_tab_collections;
 mod object_tab_display;
 mod object_tab_layout;
 mod ui_split;
@@ -61,11 +62,26 @@ mod graph_handle_type;
 mod graph_transform;
 #[allow(dead_code)]
 mod multires;
+mod multires_evaluate;
+mod multires_chunks;
+mod multires_layers;
+mod multires_layers_ui;
+mod multires_ops;
+mod multires_panel;
+mod multires_mdisps;
+mod multires_settings;
+mod multires_stroke;
+mod multires_sculpt;
+mod multires_rebuild;
+mod multires_unsubdivide;
+mod multires_reshape_vertcos;
+mod multires_subdivide;
 #[allow(dead_code)]
 mod obj_import;
 mod gltf_mesh;
 #[allow(dead_code)]
 mod multires_reshape;
+mod multires_reshape_smooth;
 mod array_settings;
 mod solidify_settings;
 mod outliner_select;
@@ -283,6 +299,10 @@ mod outliner_iconrow;
 mod icon_theme;
 mod object_tab_context;
 mod object_tab_panels;
+mod object_tab_motion_paths;
+mod object_tab_instancing;
+mod object_tab_custom_props;
+mod object_tab_lineart;
 mod object_tab_relations;
 mod object_tab_visibility;
 mod object_tab_view;
@@ -295,6 +315,12 @@ mod gltf_node;
 mod collection;
 #[allow(dead_code)]
 mod mirror_settings;
+mod mirror_panel;
+mod array_panel;
+mod solidify_panel;
+mod bevel_panel;
+mod mod_subpanel;
+mod mod_checkbox;
 #[allow(dead_code)]
 mod bevel_settings;
 mod material;
@@ -1464,6 +1490,10 @@ impl ApplicationHandler for App {
                 };
                 if let Some(label) = tp.as_ref().filter(|_| tp_window.is_some_and(|w| w.isect_pt_v(self.cursor))).and_then(|l| object_tab_view::header_at(l, user, self.cursor)) {
                     self.object_panels.click(label, self.modifiers.control_key());
+                    gfx.window.request_redraw();
+                    return;
+                }
+                if tp.as_ref().is_some_and(|l| object_tab_custom_props::new_button_at(&l.widgets, self.cursor)) && self.scene.add_custom_prop().is_some() {
                     gfx.window.request_redraw();
                     return;
                 }

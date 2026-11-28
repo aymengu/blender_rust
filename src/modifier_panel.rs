@@ -36,6 +36,10 @@ pub enum Action {
     ToggleCollapse(usize),
     /// Ctrl + click on the triangle: collapses all the others (or opens all when it is the only open one).
     CollapseOthers(usize),
+    /// A click on the header of subpanel `k` of modifier `i` (`mod_subpanel`).
+    ToggleSubpanel(usize, usize),
+    /// A checkbox of a ported body that edits a stored flag (`mod_checkbox`).
+    ToggleFlag(usize, crate::mod_checkbox::Flag),
     /// A click on the value field: starts typing a number (`ValueEdit`).
     EditValue(usize),
     /// The dropdown arrow in the header: opens the modifier menu (`modifier_menu`).
@@ -129,8 +133,8 @@ pub struct ModRow {
     pub kind: &'static str,
     /// Only the header row is drawn.
     pub collapsed: bool,
-    /// The X / Y / Z axis buttons of a Mirror modifier (`use_axis`); `None` for the other kinds.
-    pub axes: Option<[bool; 3]>,
+    /// The full body of the kinds whose panel is ported (`Body`); `None` draws the value row.
+    pub axes: Option<Body>,
     /// The editable value as `Label: 0.1 m`; `None` for modifiers without one (the summary is shown instead).
     pub field: Option<String>,
 }
@@ -140,6 +144,15 @@ impl ModRow {
     fn new(name: &'static str, summary: &str, target: Option<&str>) -> ModRow {
         ModRow { name: name.into(), kind: "Array", summary: summary.into(), target: target.map(Into::into), shown: true, editmode: true, render: true, collapsed: false, axes: None, field: None }
     }
+}
+
+/// Kinds whose panel body follows Blender's `panel_draw`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Body {
+    Mirror(crate::mirror_settings::MirrorSettings),
+    Array(crate::array_panel::Values),
+    Solidify(crate::solidify_settings::SolidifySettings),
+    Bevel(crate::bevel_settings::BevelSettings),
 }
 
 /// What the panel shows: the active mesh object, its modifiers and the active one.
@@ -173,7 +186,19 @@ impl PanelState {
                             .then(|| format!("Target: {}", scene.target_name(i).unwrap_or_else(|| "(none)".into())));
                         ModRow {
                             name: o.modifier_name(i).unwrap_or_default(), kind: m.label(), summary: m.summary(), target, shown: o.modifier_shown(i), editmode: o.modifier_editmode(i), render: o.modifier_render(i), collapsed: o.modifier_collapsed(i),
-                            axes: if let Modifier::Mirror { axes, .. } = m { Some(*axes) } else { None },
+                            axes: match m {
+                                Modifier::Mirror { axes, merge, threshold } => Some(Body::Mirror(crate::mirror_panel::settings(*axes, *merge, *threshold))),
+                                Modifier::Array { relative, constant, merge, fit, .. } => Some(Body::Array(crate::array_panel::Values {
+                                    fit_length: *fit > 0.0,
+                                    relative: *relative,
+                                    constant: *constant,
+                                    merge: *merge,
+                                    open: std::array::from_fn(|k| crate::mod_subpanel::is_open(m, o.mod_flags.get(i).map_or(0, |f| f.subpanels_toggled), k)),
+                                })),
+                                Modifier::Solidify { thickness, offset, even } => Some(Body::Solidify(crate::solidify_panel::settings(*thickness, *offset, *even))),
+                                Modifier::Bevel { width, segments } => Some(Body::Bevel(crate::bevel_panel::settings(*width, *segments))),
+                                _ => None,
+                            },
                             field: m.main_value().map(|(l, v, u)| format!("{l}: {}{u}", number(v))),
                         }
                     })
@@ -366,18 +391,26 @@ pub fn widgets(user: &UserDef, window: Rcti, st: &PanelState) -> Vec<Widget> {
             (_, Some(f)) => (f.clone(), Style::Field, Action::EditValue(i)),
             _ => (summary.clone(), Style::Field, Action::Select(i)),
         };
-        let value = if let Some(axes) = axes {
-            /* Mirror: one toggle per axis across the row, lit while the axis is on. */
-            let w = (x1 - x0 + 1 - 2 * gap) / 3;
-            (0..3)
-                .map(|k| {
-                    let xa = x0 + k as i32 * (w + gap);
-                    let xb = if k == 2 { x1 } else { xa + w - 1 };
-                    let style = if axes[k] { Style::Selected } else { Style::Button };
-                    (xa, xb, ["X", "Y", "Z"][k].to_string(), style, Some(Action::ToggleAxis(i, k)), true)
-                })
-                .collect()
-        } else if field.is_some() && field_style == Style::Field {
+        if let Some(b) = axes {
+            let parts_list = match b {
+                Body::Mirror(ms) => crate::mirror_panel::rows(ms, i, x0, x1, unit),
+                Body::Array(v) => crate::array_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
+                Body::Solidify(v) => crate::solidify_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
+                Body::Bevel(v) => crate::bevel_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
+            };
+            for parts in parts_list {
+                if parts.is_empty() {
+                    top -= gap * 2;
+                } else if !row(&mut out, &mut top, parts) {
+                    break;
+                }
+            }
+            out.insert(first, Widget { rect: Rcti { xmin: fx0, xmax: fx1, ymin: top, ymax: body_top }, label: String::new(), style: Style::Frame { open: true, active }, action: None, centered: false });
+            top -= gap * 2;
+            continue;
+        }
+        let value = if false {
+            unreachable!()        } else if field.is_some() && field_style == Style::Field {
             /* Blender's number field: one box with `<` and `>` at its ends and the text centred between them. While
              * typing, the arrows go and the whole row is the text field. */
             let ab = unit;
@@ -630,8 +663,13 @@ pub fn apply(scene: &mut Scene, add_open: &mut bool, action: Action) -> bool {
             scene.panel_collapse_others(i);
             false
         }
+        Action::ToggleSubpanel(i, k) => {
+            scene.panel_toggle_subpanel(i, k);
+            false
+        }
         Action::ToggleViewport(i) => scene.panel_toggle_viewport(i),
         Action::ToggleAxis(i, axis) => scene.panel_toggle_mirror_axis(i, axis),
+        Action::ToggleFlag(i, flag) => scene.panel_toggle_flag(i, flag),
         Action::ToggleEditMode(i) => scene.panel_toggle_editmode(i),
         Action::ToggleRender(i) => scene.panel_toggle_render(i),
         Action::Decrease(i) => scene.panel_adjust_modifier(i, -1),
@@ -859,7 +897,7 @@ mod tests {
         let find = |a| ws.iter().find(|w| w.action == Some(a)).unwrap();
         let (field, dec, inc) = (find(Action::EditValue(0)), find(Action::Decrease(0)), find(Action::Increase(0)));
         assert_eq!((field.style, dec.style, inc.style), (Style::NumField, Style::NumArrowL, Style::NumArrowR));
-        assert!(field.centered && field.label == "Count: 2");
+        assert!(field.centered && field.label == "2", "Array: the Count label sits in the split's label column");
         assert_eq!((dec.rect.xmax + 1, inc.rect.xmin), (field.rect.xmin, field.rect.xmax + 1), "the three pieces tile the row");
         assert_eq!((dec.rect.ymin, dec.rect.ymax), (field.rect.ymin, field.rect.ymax));
         assert!(inc.rect.size_x() <= user.widget_unit && dec.rect.size_x() <= user.widget_unit, "arrow zones are one unit wide");
@@ -901,7 +939,7 @@ mod tests {
         assert_eq!(faces(&s), 6, "and changes nothing");
         assert!(!apply(&mut s, &mut open, Action::ToggleAxis(0, 3)) && !apply(&mut s, &mut open, Action::ToggleAxis(4, 0)));
         assert!(s.undo());
-        assert_eq!(PanelState::of(&s, false).modifiers[0].axes, Some([true, false, false]));
+        assert_eq!(PanelState::of(&s, false).modifiers[0].axes.as_ref().and_then(|b| if let Body::Mirror(m) = b { Some(m.use_axis) } else { None }), Some([true, false, false]));
     }
 
     #[test]
@@ -983,7 +1021,7 @@ mod tests {
         assert_eq!(st.modifiers[0].field.as_deref(), Some("Count: 2"));
         assert_eq!(st.modifiers[1].field, None, "a Mirror has no number");
         let ws = widgets(&user, window(), &st);
-        assert!(ws.iter().any(|w| w.action == Some(Action::EditValue(0)) && w.label == "Count: 2"));
+        assert!(ws.iter().any(|w| w.action == Some(Action::EditValue(0)) && w.label == "2"));
         assert!(ws.iter().any(|w| w.action == Some(Action::ToggleAxis(1, 0)) && w.label == "X"), "Mirror: axis buttons");
         assert!(ValueEdit::start(&s, 1).is_none() && ValueEdit::start(&s, 9).is_none());
         /* The first character replaces the selected text. */
@@ -1090,7 +1128,7 @@ mod tests {
         let st = PanelState::of(&s, false);
         assert!(st.modifiers[0].collapsed && !st.modifiers[1].collapsed);
         let ws = widgets(&user, window(), &st);
-        assert_eq!(ws.len(), full.len() - 3, "the value row is gone");
+        assert!(ws.len() < full.len() && !ws.iter().any(|w| w.action == Some(Action::EditValue(0))), "the body is gone");
         let weld = |w: &[Widget]| w.iter().find(|w| w.action == Some(Action::Select(1))).unwrap().rect.ymax;
         assert!(weld(&ws) > weld(&full), "the next modifier moves up");
         let arrow = ws.iter().find(|w| w.action == Some(Action::ToggleCollapse(0))).unwrap();

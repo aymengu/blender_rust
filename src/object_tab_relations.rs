@@ -15,6 +15,18 @@ pub enum Kind {
     Enum,
     Toggle,
     Number,
+    /// `layout.label(text=...)`: the text is `Row::label`, spanning the row.
+    Label,
+    /// An operator button spanning the row, text `Row::label`.
+    Button,
+    /// `row.prop(..., expand=True)` before `use_property_split`: the enum items (`Row::value`, tab separated) side by
+    /// side over the whole row, the item named by `Row::caption` pressed.
+    Expand,
+    /// `row(heading=...)` with a `text=""` checkbox then a field in a sub-row: the checkbox state is `Row::caption`
+    /// (a check mark or empty), the field text `Row::value`.
+    ToggleField,
+    /// A custom property row (`rna_prop_ui.draw`): `Row::value` is the key and the value text, tab separated.
+    Custom,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,11 +82,35 @@ pub fn widgets(user: &UserDef, g: &[Vec<Row>], ix0: i32, ix1: i32, body_top: i32
         for r in rows {
             let (ymax, ymin) = (y, y - cell + 1);
             let w = |xmin, xmax, label: &str, style| Widget { rect: Rcti { xmin, xmax, ymin, ymax }, label: label.into(), style, action: None, centered: false };
+            if r.kind == Kind::Expand {
+                out.extend(expand_row(r, ix0, ix1, ymin, ymax));
+                y -= sc(user, PITCH);
+                continue;
+            }
+            if matches!(r.kind, Kind::Label | Kind::Button) {
+                let style = if r.kind == Kind::Label { Style::Title } else { Style::Button };
+                out.push(Widget { centered: r.kind == Kind::Button, ..w(ix0, ix1, r.label, style) });
+                y -= sc(user, PITCH);
+                continue;
+            }
+            if r.kind == Kind::Custom {
+                let (key, val) = r.value.split_once('\t').unwrap_or((&r.value, ""));
+                out.push(w(ix0, fx0 - 1, key, Style::PropLabel));
+                out.push(w(fx0, ix1, val, Style::PropBox { corners: 0 }));
+                y -= sc(user, PITCH);
+                continue;
+            }
             out.push(w(ix0, fx0 - 1, r.label, Style::PropLabel));
+            if r.kind == Kind::ToggleField {
+                out.push(w(fx0, fx0 + cell - 1, r.caption, Style::Field));
+                out.push(w(fx0 + cell + cell / 4, ix1, &r.value, Style::PropBox { corners: 0 }));
+                y -= sc(user, PITCH);
+                continue;
+            }
             let style = match r.kind {
                 Kind::Enum => Style::DropBox,
                 Kind::Number => Style::PropBox { corners: 0 },
-                Kind::Id | Kind::Toggle => Style::Field,
+                Kind::Id | Kind::Toggle | Kind::Label | Kind::Button | Kind::Expand | Kind::ToggleField | Kind::Custom => Style::Field,
             };
             let xmax = if r.kind == Kind::Toggle { fx0 + cell - 1 } else { ix1 };
             out.push(w(fx0, xmax, &r.value, style));
@@ -85,6 +121,23 @@ pub fn widgets(user: &UserDef, g: &[Vec<Row>], ix0: i32, ix1: i32, body_top: i32
         }
     }
     out
+}
+
+/// Equal segments of an expanded enum row between `x0` and `x1`; the last one takes the rounding remainder.
+fn expand_row(r: &Row, x0: i32, x1: i32, ymin: i32, ymax: i32) -> Vec<Widget> {
+    let items: Vec<&str> = r.value.split('\t').collect();
+    let n = items.len() as i32;
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            let i = i as i32;
+            let xmin = x0 + (x1 - x0 + 1) * i / n;
+            let xmax = x0 + (x1 - x0 + 1) * (i + 1) / n - 1;
+            let style = if *item == r.caption { Style::Selected } else { Style::Button };
+            Widget { rect: Rcti { xmin, xmax, ymin, ymax }, label: (*item).into(), style, action: None, centered: true }
+        })
+        .collect()
 }
 
 #[cfg(test)]
