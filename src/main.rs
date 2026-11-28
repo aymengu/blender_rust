@@ -314,6 +314,7 @@ mod collection;
 #[allow(dead_code)]
 mod mirror_settings;
 mod mirror_panel;
+mod array_panel;
 #[allow(dead_code)]
 mod bevel_settings;
 mod material;
