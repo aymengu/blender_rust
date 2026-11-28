@@ -718,6 +718,8 @@ struct Active {
     id: u32,
     /// Multires object: the session whose dabs write into the active layer (`SubdivCCG` role, `multires_sculpt.rs`).
     multires: Option<Box<crate::multires_sculpt::MultiresSculpt>>,
+    /// Index of the Multires modifier `multires` sculpts on, for the undo step.
+    multires_mod: usize,
     adj: Topo,
     brush: Brush,
     invert: bool,
@@ -847,7 +849,7 @@ impl Session {
         scene.push_undo();
         let depth = window_depth(rv3d, hit.world);
         let invert = invert != self.settings.subtract;
-        let mut active = Active { id, multires: None, adj, brush, invert, last: px, carry: 0.0, grab: None, rotate: None, elastic: None, layer: None, sharp: None, hook: None, clay_angle: None, orig: None, details: None, dir: [0.0; 3], depth, inv, am_cache: Default::default() };
+        let mut active = Active { id, multires: None, multires_mod: 0, adj, brush, invert, last: px, carry: 0.0, grab: None, rotate: None, elastic: None, layer: None, sharp: None, hook: None, clay_angle: None, orig: None, details: None, dir: [0.0; 3], depth, inv, am_cache: Default::default() };
         let changed = if brush == Brush::Grab {
             let radius = self.local_radius(rv3d, &active, hit.world);
             if let Some((mesh, mask)) = scene.sculpt_mesh_mask_mut(id) {
@@ -884,7 +886,16 @@ impl Session {
                 active.layer = scene.sculpt_mesh_mut(id).map(|m| Layer::begin(m));
             }
             if matches!(brush, Brush::Draw | Brush::Smooth | Brush::Flatten | Brush::Fill | Brush::Scrape) && active.details.is_none() {
-                active.multires = scene.multires_parts_mut(id).and_then(|(base, stack)| crate::multires_sculpt::MultiresSculpt::new(base, stack, 256)).map(Box::new);
+                active.multires = scene.multires_parts_mut(id).and_then(|(base, stack)| {
+                    let mut ms = crate::multires_sculpt::MultiresSculpt::new(base, stack, 256)?;
+                    ms.begin_stroke(stack);
+                    Some(Box::new(ms))
+                });
+                if active.multires.is_some() {
+                    /* The stroke undoes by swapping grids (`end_stroke`), not by a snapshot of the scene. */
+                    scene.pop_undo();
+                    active.multires_mod = scene.multires_index(id).unwrap_or(0);
+                }
             }
             self.dab_at(scene, rv3d, &mut active, &hit)
         };
@@ -1065,8 +1076,12 @@ impl Session {
         changed
     }
 
-    pub fn end_stroke(&mut self) {
-        self.stroke = None;
+    pub fn end_stroke(&mut self, scene: &mut Scene) {
+        if let Some(mut a) = self.stroke.take() {
+            if let Some(step) = a.multires.as_mut().and_then(|ms| ms.end_stroke()) {
+                scene.push_stroke_undo(a.id, a.multires_mod, step);
+            }
+        }
     }
 
     /// `F` / `Shift + F`: starts the radius / strength modal at the window position `cursor`.
@@ -1501,7 +1516,7 @@ mod tests {
         assert!(session.begin_stroke(&mut scene, &rv3d, w, h, [w / 2, h / 2], false, false));
         assert!(session.in_stroke());
         session.move_stroke(&mut scene, &rv3d, w, h, [w / 2 + 30, h / 2]);
-        session.end_stroke();
+        session.end_stroke(&mut scene);
         let after = scene.active_object().unwrap().mesh().unwrap().clone();
         assert_ne!(before, after);
         assert!(scene.undo());
@@ -1529,7 +1544,7 @@ mod tests {
         session.settings.brush = Brush::Mask;
         assert!(session.begin_stroke(&mut scene, &rv3d, w, h, [w / 2, h / 2], false, false));
         session.move_stroke(&mut scene, &rv3d, w, h, [w / 2 + 30, h / 2]);
-        session.end_stroke();
+        session.end_stroke(&mut scene);
         assert!(scene.has_mask());
         assert_eq!(scene.active_object().unwrap().mesh().unwrap(), &before);
         assert!(scene.undo());
@@ -1544,7 +1559,7 @@ mod tests {
         session.settings.radius_px = 30.0;
         session.settings.brush = Brush::Mask;
         session.begin_stroke(&mut scene, &rv3d, w, h, [w / 2, h / 2], false, false);
-        session.end_stroke();
+        session.end_stroke(&mut scene);
         let count = |s: &Scene| s.active_object().unwrap().mask.iter().filter(|&&m| m > 0.0).count();
         let painted = count(&scene);
         assert!(painted > 0);
@@ -1580,7 +1595,7 @@ mod tests {
         session.settings.radius_px = 40.0;
         session.begin_stroke(&mut scene, &rv3d, w, h, [w / 2, h / 2], false, false);
         session.move_stroke(&mut scene, &rv3d, w, h, [w / 2 + 30, h / 2]);
-        session.end_stroke();
+        session.end_stroke(&mut scene);
         assert_eq!(scene.active_object().unwrap().mesh().unwrap(), &before);
     }
 
@@ -1690,7 +1705,7 @@ mod tests {
             for k in 1..6 {
                 session.move_stroke(&mut scene, &rv3d, w, h, [w / 2 + k * 8, h / 2 - k * 3]);
             }
-            session.end_stroke();
+            session.end_stroke(&mut scene);
             let after = scene.active_object().unwrap().mesh().unwrap().clone();
             assert_ne!(before, after, "{brush:?} changed nothing");
             assert!(after.verts.iter().all(|v| v.iter().all(|c| c.is_finite())), "{brush:?}");
@@ -1707,7 +1722,7 @@ mod tests {
             session.settings.brush = Brush::Smooth;
             session.settings.radius_px = 40.0;
             assert!(session.begin_stroke(scene, &rv3d, w, h, [w / 2, h / 2], invert, false));
-            session.end_stroke();
+            session.end_stroke(scene);
             let mesh = scene.active_object().unwrap().mesh().unwrap().clone();
             assert!(scene.undo());
             mesh
