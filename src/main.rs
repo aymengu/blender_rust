@@ -71,6 +71,7 @@ mod multires_panel;
 mod multires_mdisps;
 mod multires_settings;
 mod multires_stroke;
+mod multires_rebuild;
 mod multires_unsubdivide;
 mod multires_reshape_vertcos;
 mod multires_subdivide;
