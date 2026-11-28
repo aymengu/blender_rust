@@ -9,7 +9,7 @@ use crate::multires_layers::{LayerStack, Move};
 /// Step of the strength field per notch (the slider of a factor property).
 pub const STRENGTH_STEP: f32 = 0.1;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     /// Click on the name: makes the layer active.
     Select(usize),
