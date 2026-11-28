@@ -52,6 +52,14 @@ impl LayerStack {
         s
     }
 
+    /// A stack whose first layer holds `grids` (delta grids of level `top`), e.g. after Rebuild Subdivisions.
+    pub fn from_grids(top: usize, grids: Vec<MDisps>) -> LayerStack {
+        let mut s = LayerStack::new(grids.len());
+        s.top = top;
+        s.layers[0].grids = grids;
+        s
+    }
+
     /// Stored top level.
     pub fn top_level(&self) -> usize {
         self.top
