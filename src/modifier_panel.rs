@@ -147,6 +147,7 @@ impl ModRow {
 pub enum Body {
     Mirror(crate::mirror_settings::MirrorSettings),
     Array(crate::array_panel::Values),
+    Solidify(crate::solidify_settings::SolidifySettings),
 }
 
 /// What the panel shows: the active mesh object, its modifiers and the active one.
@@ -188,6 +189,7 @@ impl PanelState {
                                     constant_on: constant.iter().any(|c| *c != 0.0),
                                     merge_on: *merge > 0.0,
                                 })),
+                                Modifier::Solidify { thickness, offset, even } => Some(Body::Solidify(crate::solidify_panel::settings(*thickness, *offset, *even))),
                                 _ => None,
                             },
                             field: m.main_value().map(|(l, v, u)| format!("{l}: {}{u}", number(v))),
@@ -386,6 +388,7 @@ pub fn widgets(user: &UserDef, window: Rcti, st: &PanelState) -> Vec<Widget> {
             let parts_list = match b {
                 Body::Mirror(ms) => crate::mirror_panel::rows(ms, i, x0, x1, unit),
                 Body::Array(v) => crate::array_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
+                Body::Solidify(v) => crate::solidify_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
             };
             for parts in parts_list {
                 if parts.is_empty() {

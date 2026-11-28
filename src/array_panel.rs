@@ -30,12 +30,12 @@ fn closed_subpanels(v: &Values) -> [(&'static str, Option<bool>); 5] {
     ]
 }
 
-fn check(on: bool) -> String {
+pub fn check(on: bool) -> String {
     if on { "\u{2713}".into() } else { String::new() }
 }
 
 /// A subpanel header: disclosure triangle, optional checkbox, title.
-fn header(title: &str, checkbox: Option<bool>, open: bool, x0: i32, x1: i32, unit: i32) -> Vec<Part> {
+pub fn header(title: &str, checkbox: Option<bool>, open: bool, x0: i32, x1: i32, unit: i32) -> Vec<Part> {
     let tri = if open { Style::DisclosureOpen } else { Style::DisclosureClosed };
     let mut r = vec![(x0, x0 + unit - 1, String::new(), tri, None, true)];
     let mut tx = x0 + unit;
@@ -47,23 +47,30 @@ fn header(title: &str, checkbox: Option<bool>, open: bool, x0: i32, x1: i32, uni
     r
 }
 
+/// The split row of the modifier's main value (`Modifier::main_value`): its label, then the number field with
+/// `<` / `>` (`Action::EditValue`, `Decrease`, `Increase`), or the text being typed over the whole value column.
+/// `field` is the field text (`Label: value`, the label is dropped) and whether it is being typed into.
+pub fn value_row(name: &str, i: usize, x0: i32, fx0: i32, x1: i32, unit: i32, field: (&str, bool)) -> Vec<Part> {
+    let label = (x0, fx0 - 1, name.to_string(), Style::PropLabel, None, false);
+    let (text, editing) = field;
+    if editing {
+        return vec![label, (fx0, x1, text.to_string(), Style::Editing, Some(Action::EditValue(i)), false)];
+    }
+    let value = text.split_once(": ").map_or(text, |(_, v)| v);
+    vec![
+        label,
+        (fx0 + unit, x1 - unit, value.to_string(), Style::NumField, Some(Action::EditValue(i)), true),
+        (fx0, fx0 + unit - 1, "<".into(), Style::NumArrowL, Some(Action::Decrease(i)), true),
+        (x1 - unit + 1, x1, ">".into(), Style::NumArrowR, Some(Action::Increase(i)), true),
+    ]
+}
+
 /// Rows of the body of modifier `i`. `field` is the main value text and whether it is being typed into.
 pub fn rows(v: &Values, i: usize, x0: i32, x1: i32, unit: i32, field: (&str, bool)) -> Vec<Vec<Part>> {
     let fx0 = x0 + ((x1 - x0) as f32 * 0.4).round() as i32;
     let label = |t: &str| (x0, fx0 - 1, t.to_string(), Style::PropLabel, None, false);
     let (fit, name) = if v.fit_length { ("Fit Length", "Length") } else { ("Fixed Count", "Count") };
-    let (text, editing) = field;
-    let count = if editing {
-        vec![label(name), (fx0, x1, text.to_string(), Style::Editing, Some(Action::EditValue(i)), false)]
-    } else {
-        let value = text.split_once(": ").map_or(text, |(_, v)| v);
-        vec![
-            label(name),
-            (fx0 + unit, x1 - unit, value.to_string(), Style::NumField, Some(Action::EditValue(i)), true),
-            (fx0, fx0 + unit - 1, "<".into(), Style::NumArrowL, Some(Action::Decrease(i)), true),
-            (x1 - unit + 1, x1, ">".into(), Style::NumArrowR, Some(Action::Increase(i)), true),
-        ]
-    };
+    let count = value_row(name, i, x0, fx0, x1, unit, field);
     let mut out = vec![vec![label("Fit Type"), (fx0, x1, fit.into(), Style::DropBox, None, false)], count, vec![]];
     out.push(header("Relative Offset", Some(true), true, x0, x1, unit));
     for (k, axis) in ["Factor X", "Y", "Z"].iter().enumerate() {
