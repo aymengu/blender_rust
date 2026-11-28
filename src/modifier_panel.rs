@@ -36,6 +36,8 @@ pub enum Action {
     ToggleCollapse(usize),
     /// Ctrl + click on the triangle: collapses all the others (or opens all when it is the only open one).
     CollapseOthers(usize),
+    /// A click on the header of subpanel `k` of modifier `i` (`mod_subpanel`).
+    ToggleSubpanel(usize, usize),
     /// A click on the value field: starts typing a number (`ValueEdit`).
     EditValue(usize),
     /// The dropdown arrow in the header: opens the modifier menu (`modifier_menu`).
@@ -187,8 +189,9 @@ impl PanelState {
                                 Modifier::Array { relative, constant, merge, fit, .. } => Some(Body::Array(crate::array_panel::Values {
                                     fit_length: *fit > 0.0,
                                     relative: *relative,
-                                    constant_on: constant.iter().any(|c| *c != 0.0),
-                                    merge_on: *merge > 0.0,
+                                    constant: *constant,
+                                    merge: *merge,
+                                    open: std::array::from_fn(|k| crate::mod_subpanel::is_open(m, o.mod_flags.get(i).map_or(0, |f| f.subpanels_toggled), k)),
                                 })),
                                 Modifier::Solidify { thickness, offset, even } => Some(Body::Solidify(crate::solidify_panel::settings(*thickness, *offset, *even))),
                                 Modifier::Bevel { width, segments } => Some(Body::Bevel(crate::bevel_panel::settings(*width, *segments))),
@@ -656,6 +659,10 @@ pub fn apply(scene: &mut Scene, add_open: &mut bool, action: Action) -> bool {
         }
         Action::CollapseOthers(i) => {
             scene.panel_collapse_others(i);
+            false
+        }
+        Action::ToggleSubpanel(i, k) => {
+            scene.panel_toggle_subpanel(i, k);
             false
         }
         Action::ToggleViewport(i) => scene.panel_toggle_viewport(i),
