@@ -317,6 +317,7 @@ mod mirror_panel;
 mod array_panel;
 mod solidify_panel;
 mod bevel_panel;
+mod mod_subpanel;
 #[allow(dead_code)]
 mod bevel_settings;
 mod material;
