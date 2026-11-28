@@ -162,6 +162,17 @@ impl LayerStack {
         out
     }
 
+    /// `final_grids()[corner]` alone, for strokes that touch few corners.
+    pub fn final_grid(&self, corner: usize) -> MDisps {
+        let mut out = if self.top == 0 { MDisps::default() } else { MDisps::new(self.top) };
+        for l in self.layers.iter().filter(|l| l.visible && l.strength != 0.0) {
+            for (a, b) in out.disps.iter_mut().zip(&l.grids[corner].disps) {
+                *a = [a[0] + b[0] * l.strength, a[1] + b[1] * l.strength, a[2] + b[2] * l.strength];
+            }
+        }
+        out
+    }
+
     /// The mesh the modifier shows at `level`.
     pub fn evaluate(&self, base: &Mesh, level: usize) -> Mesh {
         evaluate(base, &self.final_grids(), level)
