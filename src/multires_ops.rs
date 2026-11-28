@@ -1,12 +1,13 @@
 //! The operators behind the Multires panel buttons (`object_multires_modifier.cc`, `multires_reshape.cc`),
 //! acting on a `MultiresModifier` and the base mesh of the object. The caller pushes the undo step.
-//! Deviations: Reshape skips `multires_reshape_smooth_object_grids_with_details`; with several layers the
+//! Deviations: Reshape below the top level keeps the top level detail through `multires_reshape_smooth.rs`; with several layers the
 //! active layer takes the change so the shape at the top level is reproduced exactly and the other layers stay.
 //! Apply Base reads the new base positions from the top level vertices (`multires_reshape_apply_base_update_mesh_coords`
 //! reads the limit surface at grid corner (1,1); this port evaluates plain subdivision levels).
 
 use crate::mesh::Mesh;
 use crate::multires_reshape::apply_base_refit_base_mesh;
+use crate::multires_reshape_smooth::smooth_with_details;
 use crate::multires_settings::{Action, MultiresModifier};
 
 /// What stopped an operator (the `BKE_report` messages of the operators).
@@ -39,11 +40,20 @@ pub fn reshape(m: &mut MultiresModifier, base: &Mesh, second: Option<&[[f32; 3]]
     }
     let positions = second.ok_or(Error::NoSecondObject)?;
     let top = m.layers.top_level();
-    let expected = m.layers.evaluate(base, top).verts.len();
-    if positions.len() != expected {
+    /* `multires_reshape_context`: the reshape level is the viewport level; below the top level the detail of the
+    top level is kept (`multires_reshape_smooth_object_grids_with_details`). */
+    let level = (m.settings.levels.lvl.max(1) as usize).min(top);
+    let orig_r = m.layers.evaluate(base, level).verts;
+    if positions.len() != orig_r.len() {
         return Err(Error::VertexCount);
     }
-    if m.layers.sculpt_into_active(base, positions) { Ok(()) } else { Err(Error::ActiveLayerHidden) }
+    let wanted = if level < top {
+        let orig_top = m.layers.evaluate(base, top).verts;
+        smooth_with_details(base, level, top, &orig_r, positions, &orig_top).ok_or(Error::VertexCount)?
+    } else {
+        positions.to_vec()
+    };
+    if m.layers.sculpt_into_active(base, &wanted) { Ok(()) } else { Err(Error::ActiveLayerHidden) }
 }
 
 /// `multiresModifier_base_apply`: the base vertices move to where the top level has them (`Conform Base`), then
@@ -132,6 +142,21 @@ mod tests {
         m.settings.levels.set_level(2);
         assert_eq!(reshape(&mut m, &base, Some(&want)), Ok(()));
         assert_eq!(m.layers.evaluate(&base, 2).verts, want);
+    }
+
+    #[test]
+    fn reshape_below_the_top_level_keeps_the_detail() {
+        let (base, mut m) = two_levels();
+        let mut shaped = m.layers.evaluate(&base, 2).verts;
+        shaped[7][2] += 0.1;
+        reshape(&mut m, &base, Some(&shaped)).unwrap();
+        let before = m.layers.evaluate(&base, 2).verts;
+        m.settings.levels.set_level(1);
+        let mut want = m.layers.evaluate(&base, 1).verts;
+        want.iter_mut().for_each(|v| v[2] += 1.0);
+        reshape(&mut m, &base, Some(&want)).unwrap();
+        let after = m.layers.evaluate(&base, 2).verts;
+        assert!(after.iter().zip(&before).all(|(a, b)| (a[2] - b[2] - 1.0).abs() < 1e-3), "lift by 1, detail of the bump kept");
     }
 
     #[test]
