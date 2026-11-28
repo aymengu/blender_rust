@@ -99,18 +99,25 @@ fn list_panel(user: &UserDef, out: &mut Layout, x: (i32, i32), top: i32, label: 
         "Viewport Display" => crate::object_tab_display::groups(o),
         _ => Vec::new(),
     };
-    if !open || g.is_empty() {
+    let colls = crate::object_tab_collections::users_collection();
+    let collections = label == "Collections";
+    if !open || (g.is_empty() && !collections) {
         return plain_panel(user, out, x.0, x.1, top, label, open);
     }
     let hh = panel_frame::header_height(user);
     let (mx, _) = panel_frame::margins(user);
-    let body = Rcti { xmin: x.0, xmax: x.1, ymin: top - hh - crate::object_tab_relations::body_height(user, &g), ymax: top - hh };
+    let height = if collections { crate::object_tab_collections::body_height(user, colls.len()) } else { crate::object_tab_relations::body_height(user, &g) };
+    let body = Rcti { xmin: x.0, xmax: x.1, ymin: top - hh - height, ymax: top - hh };
     let frame = panel_frame::frame(user, body, true, false);
     out.widgets.push(widget(body, "", Style::Frame { open: true, active: false }));
     out.widgets.push(widget(frame.title, label, Style::Title));
     out.widgets.push(widget(frame.header_rect, "", Style::PanelArrow { open: true }));
     out.headers.push((frame.header_rect, label));
-    out.widgets.extend(crate::object_tab_relations::widgets(user, &g, x.0 + mx, x.1 - mx, body.ymax));
+    if collections {
+        out.widgets.extend(crate::object_tab_collections::widgets(user, &colls, x.0 + mx, x.1 - mx, body.ymax));
+    } else {
+        out.widgets.extend(crate::object_tab_relations::widgets(user, &g, x.0 + mx, x.1 - mx, body.ymax));
+    }
     body.ymin - (PANEL_GAP * user.scale_factor as f32) as i32
 }
 
