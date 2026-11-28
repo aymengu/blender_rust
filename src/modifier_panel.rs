@@ -129,8 +129,8 @@ pub struct ModRow {
     pub kind: &'static str,
     /// Only the header row is drawn.
     pub collapsed: bool,
-    /// The X / Y / Z axis buttons of a Mirror modifier (`use_axis`); `None` for the other kinds.
-    pub axes: Option<[bool; 3]>,
+    /// The settings a Mirror modifier's body draws (`mirror_panel`); `None` for the other kinds.
+    pub axes: Option<crate::mirror_settings::MirrorSettings>,
     /// The editable value as `Label: 0.1 m`; `None` for modifiers without one (the summary is shown instead).
     pub field: Option<String>,
 }
@@ -173,7 +173,7 @@ impl PanelState {
                             .then(|| format!("Target: {}", scene.target_name(i).unwrap_or_else(|| "(none)".into())));
                         ModRow {
                             name: o.modifier_name(i).unwrap_or_default(), kind: m.label(), summary: m.summary(), target, shown: o.modifier_shown(i), editmode: o.modifier_editmode(i), render: o.modifier_render(i), collapsed: o.modifier_collapsed(i),
-                            axes: if let Modifier::Mirror { axes, .. } = m { Some(*axes) } else { None },
+                            axes: if let Modifier::Mirror { axes, merge, threshold } = m { Some(crate::mirror_panel::settings(*axes, *merge, *threshold)) } else { None },
                             field: m.main_value().map(|(l, v, u)| format!("{l}: {}{u}", number(v))),
                         }
                     })
@@ -366,18 +366,20 @@ pub fn widgets(user: &UserDef, window: Rcti, st: &PanelState) -> Vec<Widget> {
             (_, Some(f)) => (f.clone(), Style::Field, Action::EditValue(i)),
             _ => (summary.clone(), Style::Field, Action::Select(i)),
         };
-        let value = if let Some(axes) = axes {
-            /* Mirror: one toggle per axis across the row, lit while the axis is on. */
-            let w = (x1 - x0 + 1 - 2 * gap) / 3;
-            (0..3)
-                .map(|k| {
-                    let xa = x0 + k as i32 * (w + gap);
-                    let xb = if k == 2 { x1 } else { xa + w - 1 };
-                    let style = if axes[k] { Style::Selected } else { Style::Button };
-                    (xa, xb, ["X", "Y", "Z"][k].to_string(), style, Some(Action::ToggleAxis(i, k)), true)
-                })
-                .collect()
-        } else if field.is_some() && field_style == Style::Field {
+        if let Some(ms) = axes {
+            for parts in crate::mirror_panel::rows(ms, i, x0, x1, unit) {
+                if parts.is_empty() {
+                    top -= gap * 2;
+                } else if !row(&mut out, &mut top, parts) {
+                    break;
+                }
+            }
+            out.insert(first, Widget { rect: Rcti { xmin: fx0, xmax: fx1, ymin: top, ymax: body_top }, label: String::new(), style: Style::Frame { open: true, active }, action: None, centered: false });
+            top -= gap * 2;
+            continue;
+        }
+        let value = if false {
+            unreachable!()        } else if field.is_some() && field_style == Style::Field {
             /* Blender's number field: one box with `<` and `>` at its ends and the text centred between them. While
              * typing, the arrows go and the whole row is the text field. */
             let ab = unit;
@@ -901,7 +903,7 @@ mod tests {
         assert_eq!(faces(&s), 6, "and changes nothing");
         assert!(!apply(&mut s, &mut open, Action::ToggleAxis(0, 3)) && !apply(&mut s, &mut open, Action::ToggleAxis(4, 0)));
         assert!(s.undo());
-        assert_eq!(PanelState::of(&s, false).modifiers[0].axes, Some([true, false, false]));
+        assert_eq!(PanelState::of(&s, false).modifiers[0].axes.as_ref().map(|m| m.use_axis), Some([true, false, false]));
     }
 
     #[test]
