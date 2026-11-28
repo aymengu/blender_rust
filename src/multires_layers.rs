@@ -137,6 +137,18 @@ impl LayerStack {
         }
     }
 
+    /// `multires_del_higher()`: every layer drops the levels above `keep` (the grids of `keep` stay).
+    pub fn delete_levels_above(&mut self, keep: usize) {
+        while self.top > keep {
+            for l in &mut self.layers {
+                for g in &mut l.grids {
+                    *g = crate::multires_settings::downsample(g);
+                }
+            }
+            self.top -= 1;
+        }
+    }
+
     /// Sum of `strength * grid` over the visible layers.
     pub fn final_grids(&self) -> Vec<MDisps> {
         let mut out = self.zero_grids();
