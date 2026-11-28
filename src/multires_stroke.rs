@@ -18,6 +18,7 @@ pub struct Touched {
 /// For every vertex of the level, the grid points `(corner, index)` that hold it. Grids of neighbouring faces
 /// share their boundary vertices, so a stroke writes all of them (`BKE_subdiv_ccg_average_stitch_faces` role).
 /// Built once per evaluated level (CSR layout).
+#[derive(Clone)]
 pub struct Sharing {
     start: Vec<u32>,
     points: Vec<(u32, u32)>,

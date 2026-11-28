@@ -450,6 +450,21 @@ impl Scene {
         }
     }
 
+    /// The base mesh and the layer stack of the Multires modifier of object `id` when it has stored levels (the
+    /// active modifier when it is a Multires, else the first), for sculpting; drops the evaluated mesh.
+    pub fn multires_parts_mut(&mut self, id: u32) -> Option<(&Mesh, &mut crate::multires_layers::LayerStack)> {
+        let i = self.index_of(id)?;
+        let o = &mut self.objects[i];
+        let is_mr = |m: &Modifier| matches!(m, Modifier::Multires(_));
+        let idx = Some(o.active_modifier).filter(|&k| o.modifiers.get(k).is_some_and(is_mr)).or_else(|| o.modifiers.iter().position(is_mr))?;
+        let (ObjectData::Mesh(base), Modifier::Multires(m)) = (&o.data, &mut o.modifiers[idx]) else { return None };
+        if m.layers.top_level() == 0 {
+            return None;
+        }
+        o.eval = None;
+        Some((base, &mut m.layers))
+    }
+
     /// The base mesh of object `id` with its mask for sculpting, the mask resized to the vertex count (zeros when
     /// it did not fit). Drops the evaluated mesh like `sculpt_mesh_mut()`.
     pub fn sculpt_mesh_mask_mut(&mut self, id: u32) -> Option<(&mut Mesh, &mut Vec<f32>)> {
@@ -3968,5 +3983,25 @@ mod tests {
         assert_eq!(s.multires_run(Op::Reshape, false), Err(crate::multires_ops::Error::NoSecondObject));
         assert!(s.undo());
         assert_eq!(level(&s), 0);
+    }
+
+    #[test]
+    fn multires_sculpt_dab_changes_the_active_layer_and_not_the_base() {
+        use crate::multires_settings::{Action as Op, SubdivideMode};
+        let mut s = Scene::startup();
+        let id = s.objects.iter().find(|o| o.mesh().is_some()).map(|o| o.id).unwrap();
+        s.active = Some(id);
+        assert!(s.multires_parts_mut(id).is_none(), "no Multires modifier");
+        assert!(s.panel_add_modifier(Modifier::multires(0)));
+        assert!(s.multires_parts_mut(id).is_none(), "level 0");
+        s.multires_run(Op::Subdivide(SubdivideMode::CatmullClark), false).unwrap();
+        let base_before = s.objects[s.index_of(id).unwrap()].mesh().unwrap().clone();
+        let (base, stack) = s.multires_parts_mut(id).unwrap();
+        let mut ms = crate::multires_sculpt::MultiresSculpt::new(base, stack, 4).unwrap();
+        let layer_before = stack.layers[stack.active].clone();
+        let centre = base.verts[0];
+        ms.dab(stack, crate::sculpt::Brush::Draw, centre, 5.0, 1.0, false, [false; 3]).expect("moved");
+        assert_ne!(stack.layers[stack.active], layer_before);
+        assert_eq!(s.objects[s.index_of(id).unwrap()].mesh().unwrap(), &base_before);
     }
 }

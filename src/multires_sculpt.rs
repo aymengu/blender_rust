@@ -11,6 +11,7 @@ use crate::multires_sculpt_undo::{affected_corners, StrokeUndo};
 use crate::multires_stroke::{stroke, Sharing, Touched};
 use crate::sculpt::{self, Brush};
 
+#[derive(Clone)]
 pub struct MultiresSculpt {
     eval: ChunkedEval,
     sharing: Sharing,
@@ -118,5 +119,11 @@ mod tests {
         assert!(ms.dab(&mut s, Brush::Draw, [0.0, 0.0, 0.0], 0.5, 1.0, false, [false; 3]).is_none());
         assert_eq!(ms.mesh.verts, before);
         assert!(MultiresSculpt::new(&Mesh::grid(3, 3, 1.0), &LayerStack::new(4), 2).is_none(), "level 0");
+    }
+}
+
+impl std::fmt::Debug for MultiresSculpt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MultiresSculpt").field("verts", &self.mesh.verts.len()).finish()
     }
 }

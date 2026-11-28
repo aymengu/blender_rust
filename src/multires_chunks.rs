@@ -13,6 +13,7 @@ use std::borrow::Cow;
 use crate::multires_mdisps::{MDisps, SIDE_TOT};
 use crate::multires_reshape_vertcos::quad_template;
 
+#[derive(Clone)]
 pub struct ChunkedEval {
     level: usize,
     chunk_faces: usize,

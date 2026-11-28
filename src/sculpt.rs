@@ -716,6 +716,8 @@ impl Rotate {
 #[derive(Clone, Debug)]
 struct Active {
     id: u32,
+    /// Multires object: the session whose dabs write into the active layer (`SubdivCCG` role, `multires_sculpt.rs`).
+    multires: Option<Box<crate::multires_sculpt::MultiresSculpt>>,
     adj: Topo,
     brush: Brush,
     invert: bool,
@@ -845,7 +847,7 @@ impl Session {
         scene.push_undo();
         let depth = window_depth(rv3d, hit.world);
         let invert = invert != self.settings.subtract;
-        let mut active = Active { id, adj, brush, invert, last: px, carry: 0.0, grab: None, rotate: None, elastic: None, layer: None, sharp: None, hook: None, clay_angle: None, orig: None, details: None, dir: [0.0; 3], depth, inv, am_cache: Default::default() };
+        let mut active = Active { id, multires: None, adj, brush, invert, last: px, carry: 0.0, grab: None, rotate: None, elastic: None, layer: None, sharp: None, hook: None, clay_angle: None, orig: None, details: None, dir: [0.0; 3], depth, inv, am_cache: Default::default() };
         let changed = if brush == Brush::Grab {
             let radius = self.local_radius(rv3d, &active, hit.world);
             if let Some((mesh, mask)) = scene.sculpt_mesh_mask_mut(id) {
@@ -880,6 +882,9 @@ impl Session {
             }
             if brush == Brush::Layer {
                 active.layer = scene.sculpt_mesh_mut(id).map(|m| Layer::begin(m));
+            }
+            if matches!(brush, Brush::Draw | Brush::Smooth | Brush::Flatten | Brush::Fill | Brush::Scrape) && active.details.is_none() {
+                active.multires = scene.multires_parts_mut(id).and_then(|(base, stack)| crate::multires_sculpt::MultiresSculpt::new(base, stack, 256)).map(Box::new);
             }
             self.dab_at(scene, rv3d, &mut active, &hit)
         };
@@ -917,6 +922,10 @@ impl Session {
 
     fn dab_at_unmasked(&self, scene: &mut Scene, rv3d: &RegionView3D, a: &mut Active, hit: &Hit) -> bool {
         let radius = self.local_radius(rv3d, a, hit.world);
+        if let Some(ms) = a.multires.as_mut() {
+            let Some((_, stack)) = scene.multires_parts_mut(a.id) else { return false };
+            return ms.dab(stack, a.brush, hit.local, radius, self.settings.strength, a.invert, self.settings.symmetry).is_some();
+        }
         let Some((mesh, mask)) = scene.sculpt_mesh_mask_mut(a.id) else { return false };
         let sym = self.settings.symmetry;
         if let Some(layer) = a.layer.as_mut() {
