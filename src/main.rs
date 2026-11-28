@@ -61,6 +61,7 @@ mod graph_handle_type;
 mod graph_transform;
 #[allow(dead_code)]
 mod multires;
+mod multires_mdisps;
 #[allow(dead_code)]
 mod obj_import;
 mod gltf_mesh;
