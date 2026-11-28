@@ -52,6 +52,7 @@ pub fn submenu_rows(idname: &str) -> Option<Vec<Row>> {
         "VIEW3D_MT_mirror" => crate::object_menu::MIRROR,
         "VIEW3D_MT_object_cleanup" => crate::object_menu::CLEANUP,
         "VIEW3D_MT_object_convert" => crate::object_menu::CONVERT,
+        "VIEW3D_MT_object_origin_set" => crate::object_menu::ORIGIN_SET,
         "VIEW3D_MT_object_parent" => crate::object_menu::PARENT,
         "VIEW3D_MT_view_local" => crate::view_menu::LOCAL,
         "VIEW3D_MT_view_cameras" => crate::view_menu::CAMERAS,

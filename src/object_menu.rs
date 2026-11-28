@@ -2,7 +2,7 @@
 //!
 //! Ported from `scripts/startup/bl_ui/space_view3d.py` (`class VIEW3D_MT_object`, `draw`). Submenu labels are the
 //! `bl_label` of their class, operator labels the `text=` of the call or else `ot->name` (object_add.cc,
-//! object_edit.cc, object_ops.cc). `operator_menu_enum` (Set Origin) is an operator row here.
+//! object_edit.cc, object_ops.cc). `operator_menu_enum` (Set Origin) is a submenu row (`ORIGIN_SET`).
 
 use crate::sculpt_menu::Row;
 
@@ -24,7 +24,7 @@ pub fn rows(ob_type: Option<&str>) -> Vec<Row> {
     use Row::Separator as Sep;
     let mut r = vec![
         menu("VIEW3D_MT_transform_object", "Transform"),
-        op("object.origin_set", "Set Origin", &[]),
+        menu("VIEW3D_MT_object_origin_set", "Set Origin"),
         menu("VIEW3D_MT_mirror", "Mirror"),
         menu("VIEW3D_MT_object_clear", "Clear"),
         menu("VIEW3D_MT_object_apply", "Apply"),
@@ -71,6 +71,16 @@ pub fn rows(ob_type: Option<&str>) -> Vec<Row> {
     ]);
     r
 }
+
+/// `operator_menu_enum("object.origin_set", "type")`: the items of `prop_set_center_types` (object_transform.cc),
+/// identifiers `GEOMETRY_ORIGIN`, `ORIGIN_GEOMETRY`, `ORIGIN_CURSOR`, `ORIGIN_CENTER_OF_MASS`, `ORIGIN_CENTER_OF_VOLUME`.
+pub const ORIGIN_SET: &[Row] = &[
+    op("object.origin_set", "Geometry to Origin", &[("type", "GEOMETRY_ORIGIN")]),
+    op("object.origin_set", "Origin to Geometry", &[("type", "ORIGIN_GEOMETRY")]),
+    op("object.origin_set", "Origin to 3D Cursor", &[("type", "ORIGIN_CURSOR")]),
+    op("object.origin_set", "Origin to Center of Mass (Surface)", &[("type", "ORIGIN_CENTER_OF_MASS")]),
+    op("object.origin_set", "Origin to Center of Mass (Volume)", &[("type", "ORIGIN_CENTER_OF_VOLUME")]),
+];
 
 /// `VIEW3D_MT_object_clear`.
 pub const CLEAR: &[Row] = &[
@@ -339,5 +349,13 @@ mod tests {
     fn cleanup_and_convert_rows_in_blender_order() {
         assert_eq!(labels_of(CLEANUP), ["Clean Vertex Group Weights", "Limit Total Vertex Groups", "-", "Remove Unused Material Slots", "Remove All Materials"]);
         assert_eq!(labels_of(CONVERT), ["Mesh", "Curve", "Curves", "Point Cloud", "Grease Pencil"]);
+    }
+
+    #[test]
+    fn set_origin_items_match_object_transform_cc() {
+        assert_eq!(
+            labels_of(ORIGIN_SET),
+            ["Geometry to Origin", "Origin to Geometry", "Origin to 3D Cursor", "Origin to Center of Mass (Surface)", "Origin to Center of Mass (Volume)"]
+        );
     }
 }
