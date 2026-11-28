@@ -9,6 +9,7 @@
 //! results are applied in chunk order, so the outcome is deterministic and equals `multires_evaluate::evaluate`.
 
 use crate::mesh::Mesh;
+use std::borrow::Cow;
 use crate::multires_mdisps::{MDisps, SIDE_TOT};
 use crate::multires_reshape_vertcos::quad_template;
 
@@ -38,8 +39,38 @@ impl ChunkedEval {
         ChunkedEval { level, chunk_faces: chunk_faces.max(1), plain, corner_start, template: quad_template(level), verts }
     }
 
+    /// Level evaluated.
+    pub fn level(&self) -> usize {
+        self.level
+    }
+
+    /// The plain subdivision the chunks add the deltas to.
+    pub fn plain(&self) -> &Mesh {
+        &self.plain
+    }
+
+    /// Leaf quads per corner grid (`quad_template`).
+    pub fn quads_per_corner(&self) -> usize {
+        self.template.len()
+    }
+
+    /// Grid index range of the corners of base face `face`.
+    pub fn corners_of_face(&self, face: usize) -> std::ops::Range<usize> {
+        self.corner_start[face]..self.corner_start[face + 1]
+    }
+
+    /// Grid point `[x, y]` of the leaf quad vertices of quad `k` (see `quad_template`).
+    pub fn template_quad(&self, k: usize) -> [[usize; 2]; 4] {
+        self.template[k]
+    }
+
     pub fn chunk_count(&self) -> usize {
         (self.corner_start.len() - 1).div_ceil(self.chunk_faces)
+    }
+
+    /// Base face that owns grid `corner`.
+    pub fn face_of_corner(&self, corner: usize) -> usize {
+        self.corner_start.partition_point(|&s| s <= corner) - 1
     }
 
     /// Chunk holding base face `face`.
@@ -57,18 +88,18 @@ impl ChunkedEval {
 
     /// New values of every vertex of one chunk: `plain + delta` read at this level from `deltas` (grids of the
     /// stored top level; a lower level reads every `skip`-th point as `multires_copy_grid()` does).
-    fn eval_chunk(&self, deltas: &[MDisps], chunk: usize) -> Vec<(u32, [f32; 3])> {
+    fn eval_chunk<'a>(&self, top: usize, grid_of: &(dyn Fn(usize) -> Cow<'a, MDisps> + Sync), chunk: usize) -> Vec<(u32, [f32; 3])> {
         let faces = self.corner_start.len() - 1;
         let (f0, f1) = (chunk * self.chunk_faces, ((chunk + 1) * self.chunk_faces).min(faces));
-        let top = deltas.first().map_or(0, |g| g.level());
         let side = SIDE_TOT[self.level];
         let mut out = Vec::with_capacity((self.corner_start[f1] - self.corner_start[f0]) * self.template.len() * 4);
         let mut coarse = MDisps::new(self.level);
         for c in self.corner_start[f0]..self.corner_start[f1] {
+            let full = grid_of(c);
             let grid: &MDisps = if top == self.level {
-                &deltas[c]
+                &full
             } else {
-                coarse.copy_grid(&deltas[c], side, SIDE_TOT[top]);
+                coarse.copy_grid(&full, side, SIDE_TOT[top]);
                 &coarse
             };
             for (k, q) in self.template.iter().enumerate() {
@@ -84,7 +115,13 @@ impl ChunkedEval {
 
     /// Re-evaluates the given chunks in parallel; returns the number of vertex writes made.
     pub fn update_chunks(&mut self, deltas: &[MDisps], chunks: &[usize]) -> usize {
-        if chunks.is_empty() || deltas.first().map_or(true, |g| g.level() < self.level) {
+        let top = deltas.first().map_or(0, |g| g.level());
+        self.update_chunks_by(top, &|c| Cow::Borrowed(&deltas[c]), chunks)
+    }
+
+    /// `update_chunks` with the grid of each corner produced on demand (layers sum only the touched corners).
+    pub fn update_chunks_by<'a>(&mut self, top: usize, grid_of: &(dyn Fn(usize) -> Cow<'a, MDisps> + Sync), chunks: &[usize]) -> usize {
+        if chunks.is_empty() || top < self.level {
             return 0;
         }
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(chunks.len());
@@ -93,7 +130,7 @@ impl ChunkedEval {
         let results: Vec<Vec<(u32, [f32; 3])>> = std::thread::scope(|s| {
             let handles: Vec<_> = chunks
                 .chunks(per)
-                .map(|part| s.spawn(move || part.iter().map(|&c| this.eval_chunk(deltas, c)).collect::<Vec<_>>()))
+                .map(|part| s.spawn(move || part.iter().map(|&c| this.eval_chunk(top, grid_of, c)).collect::<Vec<_>>()))
                 .collect();
             handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
         });
