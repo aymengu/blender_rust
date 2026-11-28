@@ -22,6 +22,7 @@ pub struct MultiresSculpt {
     undo: Option<StrokeUndo>,
     /// Face count of the base mesh the tables were built for.
     base_faces: usize,
+    normals: crate::multires_normals::NormalCache,
 }
 
 impl MultiresSculpt {
@@ -38,7 +39,8 @@ impl MultiresSculpt {
         let adj = sculpt::adjacency(&mesh);
         let mask = vec![0.0; mesh.verts.len()];
         let shadow = mesh.verts.clone();
-        Some(MultiresSculpt { eval, sharing, mesh, mask, adj, shadow, undo: None, base_faces: base.faces.len() })
+        let normals = crate::multires_normals::NormalCache::new(&mesh);
+        Some(MultiresSculpt { eval, sharing, mesh, mask, adj, shadow, undo: None, base_faces: base.faces.len(), normals })
     }
 
     /// The level the session evaluates (the stored top level).
@@ -64,6 +66,11 @@ impl MultiresSculpt {
         }
     }
 
+    /// The smooth normals of the evaluated vertices, kept up to date by `dab` (`BKE_subdiv_ccg_update_normals`).
+    pub fn normals(&self) -> &[[f32; 3]] {
+        &self.normals.normals
+    }
+
     /// The evaluated vertices at the top level.
     pub fn verts(&self) -> &[[f32; 3]] {
         &self.eval.verts
@@ -84,6 +91,7 @@ impl MultiresSculpt {
         self.eval.update_all(&stack.final_grids());
         self.mesh.verts.clone_from(&self.eval.verts);
         self.shadow.clone_from(&self.eval.verts);
+        self.normals = crate::multires_normals::NormalCache::new(&self.mesh);
     }
 
     /// One dab; the moved vertices go into the active layer. `None` when nothing moved or the active layer cannot
@@ -100,7 +108,10 @@ impl MultiresSculpt {
         }
         let touched = if moved.is_empty() { None } else { stroke(stack, &mut self.eval, &self.sharing, &faces, &self.mesh.verts) };
         match touched {
-            Some(_) => moved.iter().for_each(|&v| self.shadow[v] = self.mesh.verts[v]),
+            Some(_) => {
+                moved.iter().for_each(|&v| self.shadow[v] = self.mesh.verts[v]);
+                self.normals.update(&self.mesh, &moved);
+            }
             None => moved.iter().for_each(|&v| self.mesh.verts[v] = self.shadow[v]),
         }
         touched
@@ -134,6 +145,14 @@ mod tests {
         assert_eq!(s.layers[1], detail_before, "other layers unchanged");
         let full = s.evaluate(&base, 2).verts;
         assert!(ms.verts().iter().zip(&full).all(|(a, b)| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)), "cache equals full evaluation");
+    }
+
+    #[test]
+    fn normals_follow_a_dab_incrementally() {
+        let (_, mut s, mut ms) = setup(1);
+        assert_eq!(ms.normals(), &ms.mesh.vertex_normals()[..]);
+        ms.dab(&mut s, Brush::Draw, [-0.9, -0.9, 0.0], 0.35, 1.0, false, [false; 3]).expect("moved");
+        assert_eq!(ms.normals(), &ms.mesh.vertex_normals()[..]);
     }
 
     #[test]

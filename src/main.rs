@@ -73,6 +73,7 @@ mod multires_settings;
 mod multires_stroke;
 mod multires_sculpt;
 mod multires_sculpt_undo;
+mod multires_normals;
 mod multires_rebuild;
 mod multires_unsubdivide;
 mod multires_reshape_vertcos;
