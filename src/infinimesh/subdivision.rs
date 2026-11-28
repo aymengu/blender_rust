@@ -11,11 +11,11 @@ use glam::Vec3;
 
 use super::patch::{get_mid, PatchMesh as Mesh};
 
-fn build_mesh(pos: Vec<Vec3>, faces: Vec<Vec<u32>>) -> Result<Mesh, String> {
+pub fn build_mesh(pos: Vec<Vec3>, faces: Vec<Vec<u32>>) -> Result<Mesh, String> {
     build_mesh_ex(pos, faces, true)
 }
 
-fn build_mesh_ex(mut pos: Vec<Vec3>, faces: Vec<Vec<u32>>, norm: bool) -> Result<Mesh, String> {
+pub fn build_mesh_ex(mut pos: Vec<Vec3>, faces: Vec<Vec<u32>>, norm: bool) -> Result<Mesh, String> {
     if pos.is_empty() || faces.is_empty() {
         return Err("no geometry".to_string());
     }
@@ -80,16 +80,16 @@ fn build_mesh_ex(mut pos: Vec<Vec3>, faces: Vec<Vec<u32>>, norm: bool) -> Result
     Ok(refine_mesh(Mesh { pos, nrm, quads }))
 }
 
-const MIN_PATCHES: usize = 200_000; // 200k patches * 2 * 4^14 = 107T tris at level 14
-static REFINE_MIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(MIN_PATCHES);
+pub const MIN_PATCHES: usize = 200_000; // 200k patches * 2 * 4^14 = 107T tris at level 14
+pub static REFINE_MIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(MIN_PATCHES);
 
-fn refine_mesh(m: Mesh) -> Mesh {
+pub fn refine_mesh(m: Mesh) -> Mesh {
     refine_mesh_to(m, REFINE_MIN.load(Ordering::Relaxed))
 }
 
 /// Catmull-Clark steps until the mesh has at least `min_quads` quads (`refine_mesh` with an explicit target).
 /// Uses the deterministic, parallel `refine_once_det`; the old HashMap version survives as `refine_mesh_to_ref` (tests).
-fn refine_mesh_to(mut m: Mesh, min_quads: usize) -> Mesh {
+pub fn refine_mesh_to(mut m: Mesh, min_quads: usize) -> Mesh {
     while m.quads.len() < min_quads {
         m = refine_once_det(&m);
     }
@@ -98,7 +98,7 @@ fn refine_mesh_to(mut m: Mesh, min_quads: usize) -> Mesh {
 
 /// Reference implementation (HashMap edge tables, serial, non-deterministic vertex order). Tests only.
 #[cfg(test)]
-fn refine_mesh_to_ref(mut m: Mesh, min_quads: usize) -> Mesh {
+pub fn refine_mesh_to_ref(mut m: Mesh, min_quads: usize) -> Mesh {
     while m.quads.len() < min_quads {
         let nv = m.pos.len();
         let old = std::mem::take(&mut m.quads);
@@ -206,7 +206,7 @@ fn refine_mesh_to_ref(mut m: Mesh, min_quads: usize) -> Mesh {
 /// `k` = edge (q[k], q[k+1]), number of incident quad sides per edge). Replaces HashMap iteration whose order is
 /// randomised per process.
 #[allow(dead_code)]
-fn quad_edge_table(quads: &[[u32; 4]]) -> (Vec<(u32, u32)>, Vec<[u32; 4]>, Vec<u8>) {
+pub fn quad_edge_table(quads: &[[u32; 4]]) -> (Vec<(u32, u32)>, Vec<[u32; 4]>, Vec<u8>) {
     let mut keys: Vec<(u32, u32, u32)> = Vec::with_capacity(quads.len() * 4); // (min, max, quad*4+slot)
     for (fi, q) in quads.iter().enumerate() {
         for k in 0..4 {
@@ -267,7 +267,7 @@ mod quad_edge_table_tests {
 /// `quad_edge_table`: vertex layout [old verts | face points | edge points in sorted edge order], so the result does not
 /// depend on HashMap iteration order. Edges with exactly 2 incident quad sides are interior; all others use the boundary rule.
 #[allow(dead_code)]
-fn refine_once_det(m: &Mesh) -> Mesh {
+pub fn refine_once_det(m: &Mesh) -> Mesh {
     let nth = std::thread::available_parallelism().map(|v| v.get()).unwrap_or(4).max(1);
     refine_once_with(m, nth, 4096)
 }
@@ -275,7 +275,7 @@ fn refine_once_det(m: &Mesh) -> Mesh {
 /// `n` results of `f(0..n)` in index order, computed on up to `nth` scoped threads (serial when `nth <= 1` or `n < min_par`).
 /// Results are concatenated in chunk order, so the output never depends on the thread count.
 #[allow(dead_code)]
-fn par_collect<T: Send, F: Fn(usize) -> T + Sync>(n: usize, nth: usize, min_par: usize, f: F) -> Vec<T> {
+pub fn par_collect<T: Send, F: Fn(usize) -> T + Sync>(n: usize, nth: usize, min_par: usize, f: F) -> Vec<T> {
     if nth <= 1 || n < min_par.max(2) {
         return (0..n).map(&f).collect();
     }
@@ -290,7 +290,7 @@ fn par_collect<T: Send, F: Fn(usize) -> T + Sync>(n: usize, nth: usize, min_par:
 /// `refine_once_det` with explicit thread count and parallel threshold. The per-quad / per-vertex maps run in parallel;
 /// all scatter-adds stay serial in quad order, so the result is byte-identical for every `nth`.
 #[allow(dead_code)]
-fn refine_once_with(m: &Mesh, nth: usize, min_par: usize) -> Mesh {
+pub fn refine_once_with(m: &Mesh, nth: usize, min_par: usize) -> Mesh {
     let (nv, nq) = (m.pos.len(), m.quads.len());
     let (edges, side, count) = quad_edge_table(&m.quads);
     let fpts: Vec<Vec3> = par_collect(nq, nth, min_par, |fi| {

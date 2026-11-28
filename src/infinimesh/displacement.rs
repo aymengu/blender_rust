@@ -8,7 +8,7 @@ use glam::Vec3;
 
 use super::patch::*;
 
-fn f16_to_f32(h: u16) -> f32 {
+pub fn f16_to_f32(h: u16) -> f32 {
     let sign = ((h >> 15) & 1) as u32;
     let exp = ((h >> 10) & 0x1f) as u32;
     let mant = (h & 0x3ff) as u32;
@@ -30,7 +30,7 @@ fn f16_to_f32(h: u16) -> f32 {
     }
 }
 
-fn f32_to_f16(v: f32) -> u16 {
+pub fn f32_to_f16(v: f32) -> u16 {
     let b = v.to_bits();
     let sign = ((b >> 16) & 0x8000) as u16;
     let exp = ((b >> 23) & 0xff) as i32;
@@ -61,7 +61,7 @@ fn f32_to_f16(v: f32) -> u16 {
     h
 }
 
-fn tile_max_f16(b: &[u8], tw: usize, n: usize) -> Vec<f32> {
+pub fn tile_max_f16(b: &[u8], tw: usize, n: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; n];
     for t in 0..n {
         let mut m = 0.0f32;
@@ -75,30 +75,30 @@ fn tile_max_f16(b: &[u8], tw: usize, n: usize) -> Vec<f32> {
 }
 
 /// Bytes of one displacement tile: (d+1)^2 f16 texels rounded up to an even count (two per u32), matching `stride` in brush.wgsl.
-fn tile_bytes(d: u32) -> u64 {
+pub fn tile_bytes(d: u32) -> u64 {
     (((d + 1) * (d + 1) + 1) & !1) as u64 * 2
 }
 
 /// Number of displacement tiles that fit in `budget` bytes, capped at one per patch, at least 1.
-fn max_tiles_for(budget: u64, tile_bytes: u64, patch_count: u32) -> u32 {
+pub fn max_tiles_for(budget: u64, tile_bytes: u64, patch_count: u32) -> u32 {
     ((budget / tile_bytes.max(1)).min(patch_count as u64)).max(1) as u32
 }
 
 /// Bytes of one tile at resolution `res` (alias of `tile_bytes`; res 256 is today's tile).
 #[allow(dead_code)]
-fn tile_bytes_for_res(res: u32) -> u64 {
+pub fn tile_bytes_for_res(res: u32) -> u64 {
     tile_bytes(res)
 }
 
 /// How many tiles of one resolution fit in `budget` bytes (no per-patch cap, may be 0).
 #[allow(dead_code)]
-fn pool_capacity(budget: u64, res: u32) -> u32 {
+pub fn pool_capacity(budget: u64, res: u32) -> u32 {
     (budget / tile_bytes_for_res(res).max(1)).min(u32::MAX as u64) as u32
 }
 
 /// Total bytes of a tile mix given as (resolution, count) pairs.
 #[allow(dead_code)]
-fn mix_bytes(mix: &[(u32, u32)]) -> u64 {
+pub fn mix_bytes(mix: &[(u32, u32)]) -> u64 {
     mix.iter().map(|&(r, n)| tile_bytes_for_res(r) * n as u64).sum()
 }
 
@@ -106,7 +106,7 @@ fn mix_bytes(mix: &[(u32, u32)]) -> u64 {
 /// (row-major, like a tile); the result has (2r+1)^2 samples. Even grid points are exact copies, so every border texel (and thus
 /// every shared edge with a neighbouring tile) is unchanged; odd points are bilinear averages, which reproduces bilinear data exactly.
 #[allow(dead_code)]
-fn resample_double(src: &[f32], r: usize) -> Vec<f32> {
+pub fn resample_double(src: &[f32], r: usize) -> Vec<f32> {
     let n = r + 1;
     assert_eq!(src.len(), n * n, "tile must hold (r+1)^2 samples");
     let m = 2 * r + 1;
@@ -125,7 +125,7 @@ fn resample_double(src: &[f32], r: usize) -> Vec<f32> {
 /// (tiles referenced by undo slots or under the brush). `evict_candidates` returns the oldest unpinned tiles first.
 #[allow(dead_code)]
 #[derive(Default)]
-struct TileLru {
+pub struct TileLru {
     tiles: std::collections::HashMap<u32, (u64, bool)>,
 }
 
@@ -156,7 +156,7 @@ impl TileLru {
 
 /// Catmull-Rom segment between p1 and p2, mirror of `cr4` in src/shader.wgsl.
 #[allow(dead_code)]
-fn cr4_cpu(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
+pub fn cr4_cpu(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
     p1 + 0.5 * t * (p2 - p0 + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + t * (3.0 * (p1 - p2) + p3 - p0)))
 }
 
@@ -164,7 +164,7 @@ fn cr4_cpu(p0: f32, p1: f32, p2: f32, p3: f32, t: f32) -> f32 {
 /// (row major, `texels[y * (d + 1) + x]`) at `uv`, taps clamped to the tile, times the patch scale `sc`. Pure model for the
 /// seam tests, not wired. Needs d >= 1 and texels.len() == (d+1)^2, otherwise returns 0.
 #[allow(dead_code)]
-fn disp_sample_cpu(texels: &[f32], d: u32, sc: f32, uv: (f32, f32)) -> f32 {
+pub fn disp_sample_cpu(texels: &[f32], d: u32, sc: f32, uv: (f32, f32)) -> f32 {
     let s = d as usize + 1;
     if d < 1 || texels.len() != s * s {
         return 0.0;
@@ -181,7 +181,7 @@ fn disp_sample_cpu(texels: &[f32], d: u32, sc: f32, uv: (f32, f32)) -> f32 {
 /// Texel (x, y) of the i-th texel (0..=d) along tile edge `edge` of a (d+1)^2 tile. Edge order follows the `eval_pos` corners:
 /// 0 = v=0 (x = i, y = 0), 1 = u=1 (x = d, y = i), 2 = v=1 (x = i, y = d), 3 = u=0 (x = 0, y = i). None for edge > 3 or i > d.
 #[allow(dead_code)]
-fn edge_texel(d: u32, edge: u32, i: u32) -> Option<(u32, u32)> {
+pub fn edge_texel(d: u32, edge: u32, i: u32) -> Option<(u32, u32)> {
     if i > d {
         return None;
     }
@@ -197,7 +197,7 @@ fn edge_texel(d: u32, edge: u32, i: u32) -> Option<(u32, u32)> {
 /// Index along the neighbour's edge for index `i` along ours: the same index when both patches run the shared edge in the same
 /// direction, `d - i` when reversed. An involution. Out of range i returns None.
 #[allow(dead_code)]
-fn neighbour_index(i: u32, d: u32, reversed: bool) -> Option<u32> {
+pub fn neighbour_index(i: u32, d: u32, reversed: bool) -> Option<u32> {
     if i > d {
         return None;
     }
@@ -209,7 +209,7 @@ fn neighbour_index(i: u32, d: u32, reversed: bool) -> Option<u32> {
 /// patches displace the shared edge identically (what `disp_tile` needs for a crack-free sculpt). None for bad sizes or edges
 /// or non-finite values. Pure metric, not wired.
 #[allow(dead_code)]
-fn border_mismatch(a: &[f32], scale_a: f32, edge_a: u32, b: &[f32], scale_b: f32, edge_b: u32, d: u32, reversed: bool) -> Option<f32> {
+pub fn border_mismatch(a: &[f32], scale_a: f32, edge_a: u32, b: &[f32], scale_b: f32, edge_b: u32, d: u32, reversed: bool) -> Option<f32> {
     let s = d as usize + 1;
     if d < 1 || a.len() != s * s || b.len() != s * s {
         return None;
@@ -232,7 +232,7 @@ fn border_mismatch(a: &[f32], scale_a: f32, edge_a: u32, b: &[f32], scale_b: f32
 /// Returns the largest |texel| of each whole tile afterwards: it can grow when the scales differ, so the caller must raise
 /// `dmax` to these values. None (nothing written) for bad sizes, edges, non-positive or non-finite scales or non-finite texels.
 #[allow(dead_code)]
-fn reconcile_border(a: &mut [f32], scale_a: f32, edge_a: u32, b: &mut [f32], scale_b: f32, edge_b: u32, d: u32, reversed: bool) -> Option<(f32, f32)> {
+pub fn reconcile_border(a: &mut [f32], scale_a: f32, edge_a: u32, b: &mut [f32], scale_b: f32, edge_b: u32, d: u32, reversed: bool) -> Option<(f32, f32)> {
     let s = d as usize + 1;
     if d < 1 || a.len() != s * s || b.len() != s * s || !(scale_a > 0.0 && scale_a.is_finite() && scale_b > 0.0 && scale_b.is_finite()) {
         return None;
@@ -259,7 +259,7 @@ fn reconcile_border(a: &mut [f32], scale_a: f32, edge_a: u32, b: &mut [f32], sca
 /// `lim = min(world_limit / sc, 60000)`. `f` is the brush falloff at the texel's world position, which on a shared edge is the
 /// same in both patches (eval_pos/eval_nrm on an edge only use that edge). Pure model for the seam tests, not wired.
 #[allow(dead_code)]
-fn brush_write_cpu(cur: f32, strength: f32, f: f32, sc: f32, world_limit: f32) -> f32 {
+pub fn brush_write_cpu(cur: f32, strength: f32, f: f32, sc: f32, world_limit: f32) -> f32 {
     let lim = (world_limit / sc).min(60000.0);
     (cur + strength * f / sc).clamp(-lim, lim)
 }
@@ -271,7 +271,7 @@ fn brush_write_cpu(cur: f32, strength: f32, f: f32, sc: f32, world_limit: f32) -
 /// has at least `res - 1` cells (every texel is a node), and zeros of length `max_level + 1` (max_level capped at 12) for a bad
 /// size (`res < 2` or `tile.len() != res * res`). Non-finite texels count as 0. Pure measurement, not wired.
 #[allow(dead_code)]
-fn disp_level_errors(tile: &[f32], res: usize, max_level: u32) -> Vec<f32> {
+pub fn disp_level_errors(tile: &[f32], res: usize, max_level: u32) -> Vec<f32> {
     let ml = max_level.min(12);
     let n = ml as usize + 1;
     if res < 2 || tile.len() != res * res {
