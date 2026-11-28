@@ -35,6 +35,10 @@ pub enum Action {
     Run(Op),
     /// Header of subpanel `i` (0 is the main panel, which has no header).
     ToggleSection(usize),
+    /// A click inside the Layers subpanel list (beyond Blender, `multires_layers_ui`).
+    Layer(crate::multires_layers_ui::Action),
+    /// Header of the Layers subpanel.
+    ToggleLayers,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -157,6 +161,34 @@ fn row_widgets(m: &MultiresModifier, r: &Row, out: &mut Vec<Widget>, y: &mut i32
     }
 }
 
+/// The Layers subpanel under the Advanced one: disclosure header, then the `multires_layers_ui` list (eye, name,
+/// strength per layer, add / remove / move buttons); the active layer is drawn `Selected`. Returns the widgets and
+/// the y below the subpanel.
+pub fn layers_widgets(m: &MultiresModifier, collapsed: bool, x0: i32, x1: i32, y_top: i32, unit: i32, gap: i32) -> (Vec<Widget>, i32) {
+    use crate::multires_layers_ui::{self as ui, Action as A, Part};
+    let w = |rect, label: String, style, action| Widget { rect, label, style, action, enabled: true, active: true };
+    let hdr = |x, xm| Rcti { xmin: x, xmax: xm, ymin: y_top, ymax: y_top + unit - 1 };
+    let (st, act) = (if collapsed { Style::DisclosureClosed } else { Style::DisclosureOpen }, Some(Action::ToggleLayers));
+    let mut out = vec![w(hdr(x0, x0 + unit - 1), String::new(), st, act), w(hdr(x0 + unit, x1), "Layers".into(), Style::Title, act)];
+    let mut y = y_top + unit + gap;
+    if !collapsed {
+        for c in ui::layout(&m.layers, x0, x1, y, unit) {
+            let l = c.row.map(|i| &m.layers.layers[i]);
+            let (label, style) = match (c.part, l) {
+                (Part::Eye, Some(l)) => ("".to_string(), if l.visible { Style::Selected } else { Style::Button }),
+                (Part::Name, Some(l)) => (l.name.clone(), if c.row == Some(m.layers.active) { Style::Selected } else { Style::Field }),
+                (Part::Strength, Some(l)) => (format!("{:.2}", l.strength), Style::NumField),
+                (Part::Button(a), _) => (match a { A::Add => "+", A::Remove => "-", A::Move(crate::multires_layers::Move::Up) => "^", _ => "v" }.to_string(), Style::Button),
+                _ => continue,
+            };
+            let action = match c.part { Part::Button(a) => a, _ => ui::click(&[c], [c.rect.xmin, c.rect.ymin]).unwrap() };
+            out.push(w(c.rect, label, style, Some(Action::Layer(action))));
+        }
+        y += ui::height(&m.layers, unit) + gap;
+    }
+    (out, y)
+}
+
 /// The action of the enabled widget under `xy`.
 pub fn hit(ws: &[Widget], xy: [i32; 2]) -> Option<Action> {
     ws.iter().find(|w| xy[0] >= w.rect.xmin && xy[0] <= w.rect.xmax && xy[1] >= w.rect.ymin && xy[1] <= w.rect.ymax).and_then(|w| w.action)
@@ -192,7 +224,8 @@ pub fn apply(m: &mut MultiresModifier, a: Action, sculpt_mode: bool) -> bool {
         Action::Run(Op::Subdivide(mode)) => m.subdivide(mode, sculpt_mode),
         Action::Run(Op::DeleteHigher) => m.settings.delete_higher(),
         /* The other operators need the mesh (reshape, apply base ...) and are run by the caller. */
-        Action::Run(_) | Action::ToggleSection(_) => return false,
+        Action::Layer(a) => return crate::multires_layers_ui::apply(&mut m.layers, a),
+        Action::Run(_) | Action::ToggleSection(_) | Action::ToggleLayers => return false,
     }
     *m != before
 }
@@ -232,6 +265,21 @@ mod tests {
             want.extend(s.rows.iter().map(|r| r.label.to_string()));
         }
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn layers_subpanel_lists_layers_and_add_button_adds_one() {
+        let mut m = MultiresModifier::new(24);
+        let (w, _) = layers_widgets(&m, false, 0, 300, 0, 20, 4);
+        assert_eq!(w[1].label, "Layers");
+        assert!(w.iter().any(|x| x.label == "Layer" && x.style == Style::Selected), "active layer shown");
+        let add = w.iter().find(|x| x.label == "+").unwrap();
+        let a = hit(&w, [add.rect.xmin + 1, add.rect.ymin + 1]).unwrap();
+        let n = m.layers.layers.len();
+        assert!(apply(&mut m, a, false));
+        assert_eq!(m.layers.layers.len(), n + 1);
+        let (w, _) = layers_widgets(&m, true, 0, 300, 0, 20, 4);
+        assert_eq!(w.len(), 2, "collapsed keeps the header only");
     }
 
     #[test]
