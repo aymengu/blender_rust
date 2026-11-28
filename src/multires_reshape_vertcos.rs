@@ -13,7 +13,7 @@ use crate::multires_mdisps::{MDisps, SIDE_TOT};
 /// Grid coordinates `(x, y)` of the four vertices of every quad of one corner grid at `level`, in the order of
 /// the subdivided mesh's quads. Level 1 is the single quad `[vertex (1,1), next edge (1,0), centre (0,0),
 /// prev edge (0,1)]` of Blender's linear grids; each further level splits a quad like Catmull-Clark.
-fn quad_template(level: usize) -> Vec<[[usize; 2]; 4]> {
+pub(crate) fn quad_template(level: usize) -> Vec<[[usize; 2]; 4]> {
     let mut quads = vec![[[1, 1], [1, 0], [0, 0], [0, 1]]];
     for _ in 1..level {
         let mut next = Vec::with_capacity(quads.len() * 4);
