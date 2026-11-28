@@ -298,6 +298,7 @@ mod object_tab_context;
 mod object_tab_panels;
 mod object_tab_motion_paths;
 mod object_tab_instancing;
+mod object_tab_custom_props;
 mod object_tab_lineart;
 mod object_tab_relations;
 mod object_tab_visibility;
