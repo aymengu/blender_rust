@@ -22,6 +22,9 @@ pub enum Kind {
     /// `row.prop(..., expand=True)` before `use_property_split`: the enum items (`Row::value`, tab separated) side by
     /// side over the whole row, the item named by `Row::caption` pressed.
     Expand,
+    /// `row(heading=...)` with a `text=""` checkbox then a field in a sub-row: the checkbox state is `Row::caption`
+    /// (a check mark or empty), the field text `Row::value`.
+    ToggleField,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,10 +92,16 @@ pub fn widgets(user: &UserDef, g: &[Vec<Row>], ix0: i32, ix1: i32, body_top: i32
                 continue;
             }
             out.push(w(ix0, fx0 - 1, r.label, Style::PropLabel));
+            if r.kind == Kind::ToggleField {
+                out.push(w(fx0, fx0 + cell - 1, r.caption, Style::Field));
+                out.push(w(fx0 + cell + cell / 4, ix1, &r.value, Style::PropBox { corners: 0 }));
+                y -= sc(user, PITCH);
+                continue;
+            }
             let style = match r.kind {
                 Kind::Enum => Style::DropBox,
                 Kind::Number => Style::PropBox { corners: 0 },
-                Kind::Id | Kind::Toggle | Kind::Label | Kind::Button | Kind::Expand => Style::Field,
+                Kind::Id | Kind::Toggle | Kind::Label | Kind::Button | Kind::Expand | Kind::ToggleField => Style::Field,
             };
             let xmax = if r.kind == Kind::Toggle { fx0 + cell - 1 } else { ix1 };
             out.push(w(fx0, xmax, &r.value, style));

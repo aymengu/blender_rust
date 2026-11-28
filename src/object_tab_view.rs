@@ -99,6 +99,7 @@ fn list_panel(user: &UserDef, out: &mut Layout, x: (i32, i32), top: i32, label: 
         "Viewport Display" => crate::object_tab_display::groups(o),
         "Motion Paths" => crate::object_tab_motion_paths::groups(),
         "Instancing" => crate::object_tab_instancing::groups(o),
+        "Line Art" => crate::object_tab_lineart::groups(),
         _ => Vec::new(),
     };
     let colls = crate::object_tab_collections::users_collection();
