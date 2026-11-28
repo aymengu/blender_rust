@@ -129,8 +129,8 @@ pub struct ModRow {
     pub kind: &'static str,
     /// Only the header row is drawn.
     pub collapsed: bool,
-    /// The settings a Mirror modifier's body draws (`mirror_panel`); `None` for the other kinds.
-    pub axes: Option<crate::mirror_settings::MirrorSettings>,
+    /// The full body of the kinds whose panel is ported (`Body`); `None` draws the value row.
+    pub axes: Option<Body>,
     /// The editable value as `Label: 0.1 m`; `None` for modifiers without one (the summary is shown instead).
     pub field: Option<String>,
 }
@@ -140,6 +140,13 @@ impl ModRow {
     fn new(name: &'static str, summary: &str, target: Option<&str>) -> ModRow {
         ModRow { name: name.into(), kind: "Array", summary: summary.into(), target: target.map(Into::into), shown: true, editmode: true, render: true, collapsed: false, axes: None, field: None }
     }
+}
+
+/// Kinds whose panel body follows Blender's `panel_draw`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Body {
+    Mirror(crate::mirror_settings::MirrorSettings),
+    Array(crate::array_panel::Values),
 }
 
 /// What the panel shows: the active mesh object, its modifiers and the active one.
@@ -173,7 +180,16 @@ impl PanelState {
                             .then(|| format!("Target: {}", scene.target_name(i).unwrap_or_else(|| "(none)".into())));
                         ModRow {
                             name: o.modifier_name(i).unwrap_or_default(), kind: m.label(), summary: m.summary(), target, shown: o.modifier_shown(i), editmode: o.modifier_editmode(i), render: o.modifier_render(i), collapsed: o.modifier_collapsed(i),
-                            axes: if let Modifier::Mirror { axes, merge, threshold } = m { Some(crate::mirror_panel::settings(*axes, *merge, *threshold)) } else { None },
+                            axes: match m {
+                                Modifier::Mirror { axes, merge, threshold } => Some(Body::Mirror(crate::mirror_panel::settings(*axes, *merge, *threshold))),
+                                Modifier::Array { relative, constant, merge, fit, .. } => Some(Body::Array(crate::array_panel::Values {
+                                    fit_length: *fit > 0.0,
+                                    relative: *relative,
+                                    constant_on: constant.iter().any(|c| *c != 0.0),
+                                    merge_on: *merge > 0.0,
+                                })),
+                                _ => None,
+                            },
                             field: m.main_value().map(|(l, v, u)| format!("{l}: {}{u}", number(v))),
                         }
                     })
@@ -366,8 +382,12 @@ pub fn widgets(user: &UserDef, window: Rcti, st: &PanelState) -> Vec<Widget> {
             (_, Some(f)) => (f.clone(), Style::Field, Action::EditValue(i)),
             _ => (summary.clone(), Style::Field, Action::Select(i)),
         };
-        if let Some(ms) = axes {
-            for parts in crate::mirror_panel::rows(ms, i, x0, x1, unit) {
+        if let Some(b) = axes {
+            let parts_list = match b {
+                Body::Mirror(ms) => crate::mirror_panel::rows(ms, i, x0, x1, unit),
+                Body::Array(v) => crate::array_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
+            };
+            for parts in parts_list {
                 if parts.is_empty() {
                     top -= gap * 2;
                 } else if !row(&mut out, &mut top, parts) {
@@ -861,7 +881,7 @@ mod tests {
         let find = |a| ws.iter().find(|w| w.action == Some(a)).unwrap();
         let (field, dec, inc) = (find(Action::EditValue(0)), find(Action::Decrease(0)), find(Action::Increase(0)));
         assert_eq!((field.style, dec.style, inc.style), (Style::NumField, Style::NumArrowL, Style::NumArrowR));
-        assert!(field.centered && field.label == "Count: 2");
+        assert!(field.centered && field.label == "2", "Array: the Count label sits in the split's label column");
         assert_eq!((dec.rect.xmax + 1, inc.rect.xmin), (field.rect.xmin, field.rect.xmax + 1), "the three pieces tile the row");
         assert_eq!((dec.rect.ymin, dec.rect.ymax), (field.rect.ymin, field.rect.ymax));
         assert!(inc.rect.size_x() <= user.widget_unit && dec.rect.size_x() <= user.widget_unit, "arrow zones are one unit wide");
@@ -903,7 +923,7 @@ mod tests {
         assert_eq!(faces(&s), 6, "and changes nothing");
         assert!(!apply(&mut s, &mut open, Action::ToggleAxis(0, 3)) && !apply(&mut s, &mut open, Action::ToggleAxis(4, 0)));
         assert!(s.undo());
-        assert_eq!(PanelState::of(&s, false).modifiers[0].axes.as_ref().map(|m| m.use_axis), Some([true, false, false]));
+        assert_eq!(PanelState::of(&s, false).modifiers[0].axes.as_ref().and_then(|b| if let Body::Mirror(m) = b { Some(m.use_axis) } else { None }), Some([true, false, false]));
     }
 
     #[test]
@@ -985,7 +1005,7 @@ mod tests {
         assert_eq!(st.modifiers[0].field.as_deref(), Some("Count: 2"));
         assert_eq!(st.modifiers[1].field, None, "a Mirror has no number");
         let ws = widgets(&user, window(), &st);
-        assert!(ws.iter().any(|w| w.action == Some(Action::EditValue(0)) && w.label == "Count: 2"));
+        assert!(ws.iter().any(|w| w.action == Some(Action::EditValue(0)) && w.label == "2"));
         assert!(ws.iter().any(|w| w.action == Some(Action::ToggleAxis(1, 0)) && w.label == "X"), "Mirror: axis buttons");
         assert!(ValueEdit::start(&s, 1).is_none() && ValueEdit::start(&s, 9).is_none());
         /* The first character replaces the selected text. */
@@ -1092,7 +1112,7 @@ mod tests {
         let st = PanelState::of(&s, false);
         assert!(st.modifiers[0].collapsed && !st.modifiers[1].collapsed);
         let ws = widgets(&user, window(), &st);
-        assert_eq!(ws.len(), full.len() - 3, "the value row is gone");
+        assert!(ws.len() < full.len() && !ws.iter().any(|w| w.action == Some(Action::EditValue(0))), "the body is gone");
         let weld = |w: &[Widget]| w.iter().find(|w| w.action == Some(Action::Select(1))).unwrap().rect.ymax;
         assert!(weld(&ws) > weld(&full), "the next modifier moves up");
         let arrow = ws.iter().find(|w| w.action == Some(Action::ToggleCollapse(0))).unwrap();
