@@ -1484,6 +1484,10 @@ impl ApplicationHandler for App {
                     gfx.window.request_redraw();
                     return;
                 }
+                if tp.as_ref().is_some_and(|l| object_tab_custom_props::new_button_at(&l.widgets, self.cursor)) && self.scene.add_custom_prop().is_some() {
+                    gfx.window.request_redraw();
+                    return;
+                }
                 if let Some(f) = clicked_field {
                     if !self.field_edit.as_ref().is_some_and(|e| e.field == f) {
                         let changed = self.field_edit.take().is_some_and(|e| e.commit(&mut self.scene));
