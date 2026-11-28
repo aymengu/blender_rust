@@ -21,7 +21,9 @@ pub enum Error {
     VertexCount,
     /// The active layer is hidden or has strength 0, so it cannot take the change.
     ActiveLayerHidden,
-    /// Not an operator of the data model (Unsubdivide, Rebuild Subdivisions, external files).
+    /// "No valid subdivisions found to rebuild a lower level" (`multiresModifier_rebuild_subdiv` returned 0).
+    NoLowerLevel,
+    /// Not an operator of the data model (Unsubdivide, external files).
     Unsupported,
 }
 
@@ -78,6 +80,20 @@ pub fn apply_base(m: &mut MultiresModifier, base: &mut Mesh, heuristic: bool) ->
     Ok(())
 }
 
+/// `multiresModifier_rebuild_subdiv`: only with `totlvl == 0`; the mesh `base` is searched for subdivision levels
+/// (`MAX_REBUILD_LEVELS` deep), replaced by the coarse mesh, and the layers get the detail of the dense shape.
+pub fn rebuild_subdiv(m: &mut MultiresModifier, base: &mut Mesh, sculpt_mode: bool) -> Result<(), Error> {
+    const MAX_REBUILD_LEVELS: usize = 16;
+    if m.layers.top_level() != 0 {
+        return Err(Error::NoLowerLevel);
+    }
+    let (coarse, stack) = crate::multires_rebuild::rebuild(base, MAX_REBUILD_LEVELS).ok_or(Error::NoLowerLevel)?;
+    m.settings.levels.set_tot_level(stack.top_level() as i32, sculpt_mode);
+    m.layers = stack;
+    *base = coarse;
+    Ok(())
+}
+
 /// Runs a panel button. `second` is the evaluated vertex positions of the other selected mesh (Reshape).
 pub fn run(m: &mut MultiresModifier, base: &mut Mesh, action: Action, sculpt_mode: bool, second: Option<&[[f32; 3]]>) -> Result<(), Error> {
     match action {
@@ -91,7 +107,8 @@ pub fn run(m: &mut MultiresModifier, base: &mut Mesh, action: Action, sculpt_mod
         }
         Action::Reshape => reshape(m, base, second),
         Action::ApplyBase { heuristic } => apply_base(m, base, heuristic),
-        Action::Unsubdivide | Action::RebuildSubdiv | Action::SaveExternal => Err(Error::Unsupported),
+        Action::RebuildSubdiv => rebuild_subdiv(m, base, sculpt_mode),
+        Action::Unsubdivide | Action::SaveExternal => Err(Error::Unsupported),
     }
 }
 
@@ -99,6 +116,25 @@ pub fn run(m: &mut MultiresModifier, base: &mut Mesh, action: Action, sculpt_mod
 mod tests {
     use super::*;
     use crate::multires_settings::SubdivideMode::CatmullClark;
+
+    #[test]
+    fn rebuild_subdiv_on_a_dense_mesh_gives_levels_and_evaluates_to_it() {
+        let mut dense = Mesh::cube(2.0).subdivided(2);
+        for (i, v) in dense.verts.iter_mut().enumerate() {
+            v[2] += 0.05 * ((i * 7 % 11) as f32 - 5.0);
+        }
+        let mut base = dense.clone();
+        let mut m = MultiresModifier::new(base.faces.iter().map(|f| f.len()).sum());
+        run(&mut m, &mut base, Action::RebuildSubdiv, false, None).unwrap();
+        assert!(m.settings.levels.totlvl >= 1);
+        let out = m.layers.evaluate(&base, m.layers.top_level());
+        assert_eq!(out.verts.len(), dense.verts.len());
+        assert!(out.verts.iter().zip(&dense.verts).all(|(a, b)| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)));
+        assert_eq!(run(&mut m, &mut base, Action::RebuildSubdiv, false, None), Err(Error::NoLowerLevel));
+        let mut plain = Mesh::cube(2.0);
+        let mut m2 = MultiresModifier::new(24);
+        assert_eq!(run(&mut m2, &mut plain, Action::RebuildSubdiv, false, None), Err(Error::NoLowerLevel));
+    }
 
     fn two_levels() -> (Mesh, MultiresModifier) {
         let mut base = Mesh::cube(2.0);
