@@ -534,6 +534,8 @@ pub struct ModFlags {
     pub collapsed: bool,
     /// The name typed into the panel header (`ModifierData::name`); `None` shows the kind's name.
     pub name: Option<String>,
+    /// Subpanel bits of `ui_expand_flag` flipped from the kind's default (`mod_subpanel`).
+    pub subpanels_toggled: u16,
 }
 
 /// Like `evaluate_with`, skipping the modifiers whose flags hide them in the viewport. `flags` may be shorter than
