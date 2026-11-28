@@ -2,7 +2,7 @@
 //! `use_property_split` the Axis, Bisect and Flip rows of X / Y / Z toggles (`ITEM_R_TOGGLE`), a separator, Mirror
 //! Object, Clipping, Merge (checkbox then `merge_threshold`) and Bisect Distance. Flip and Bisect Distance are
 //! greyed without a bisect axis, the merge distance while Merge is off (`active_set`).
-//! Deviations: only `use_axis` is stored on the modifier and clickable (`Action::ToggleAxis`); bisect, flip, clipping
+//! Deviations: only `use_axis` and the Merge checkbox are stored on the modifier and clickable; bisect, flip, clipping
 //! and the mirror object show their `MirrorSettings` defaults; inactive rows are not drawn greyed; the Data subpanel
 //! is not drawn.
 
@@ -38,7 +38,7 @@ pub fn rows(s: &MirrorSettings, i: usize, x0: i32, x1: i32, unit: i32) -> Vec<Ve
         vec![(cb.0, cb.1, check(s.use_clip), Style::Field, None, true), (cb.1 + 1 + unit / 4, x1, "Clipping".into(), Style::Title, None, false)],
         vec![
             label("Merge"),
-            (cb.0, cb.1, check(s.use_mirror_merge), Style::Field, None, true),
+            (cb.0, cb.1, check(s.use_mirror_merge), Style::Field, Some(Action::ToggleFlag(i, crate::mod_checkbox::Flag::MirrorMerge)), true),
             (cb.1 + 1 + unit / 4, x1, dist(s.merge_threshold), Style::PropBox { corners: 0 }, None, true),
         ],
         vec![label("Bisect Distance"), (fx0, x1, dist(s.bisect_threshold), Style::PropBox { corners: 0 }, None, true)],
@@ -69,7 +69,8 @@ mod tests {
         let r = rows(&settings([true, false, true], true, 0.001), 3, 0, 299, 20);
         assert_eq!(r[0].iter().skip(1).map(|p| p.3).collect::<Vec<_>>(), [Style::Selected, Style::Button, Style::Selected]);
         assert_eq!(r[0][3].4, Some(Action::ToggleAxis(3, 2)));
-        assert!(r.iter().skip(1).flatten().all(|p| p.4.is_none()));
+        assert_eq!(r[6][1].4, Some(Action::ToggleFlag(3, crate::mod_checkbox::Flag::MirrorMerge)));
+        assert!(r.iter().skip(1).flatten().filter(|p| p.4.is_some()).count() == 1);
         assert_eq!((r[0][1].0, r[0][3].1), (120, 299));
         assert!(r[0].windows(2).skip(1).all(|p| p[1].0 == p[0].1 + 1));
     }

@@ -38,6 +38,8 @@ pub enum Action {
     CollapseOthers(usize),
     /// A click on the header of subpanel `k` of modifier `i` (`mod_subpanel`).
     ToggleSubpanel(usize, usize),
+    /// A checkbox of a ported body that edits a stored flag (`mod_checkbox`).
+    ToggleFlag(usize, crate::mod_checkbox::Flag),
     /// A click on the value field: starts typing a number (`ValueEdit`).
     EditValue(usize),
     /// The dropdown arrow in the header: opens the modifier menu (`modifier_menu`).
@@ -667,6 +669,7 @@ pub fn apply(scene: &mut Scene, add_open: &mut bool, action: Action) -> bool {
         }
         Action::ToggleViewport(i) => scene.panel_toggle_viewport(i),
         Action::ToggleAxis(i, axis) => scene.panel_toggle_mirror_axis(i, axis),
+        Action::ToggleFlag(i, flag) => scene.panel_toggle_flag(i, flag),
         Action::ToggleEditMode(i) => scene.panel_toggle_editmode(i),
         Action::ToggleRender(i) => scene.panel_toggle_render(i),
         Action::Decrease(i) => scene.panel_adjust_modifier(i, -1),

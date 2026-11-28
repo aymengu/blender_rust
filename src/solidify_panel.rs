@@ -4,12 +4,13 @@
 //! MOD_ui_common.cc:124) and Factor, then the closed Normals, Materials, Edge Data, Thickness Clamp and Output Vertex
 //! Groups subpanel headers (`panel_register`, MOD_solidify.cc:218). Values from `Modifier::Solidify` over the
 //! `SolidifySettings` defaults (Fill on, Only Rim off, no vertex group, Factor 0).
-//! Deviations: only Thickness is editable; checkboxes and subpanels do not react to clicks yet; inactive rows are not
+//! Deviations: only Thickness and Even Thickness are editable; the other checkboxes and the subpanels do not react
+//! to clicks yet; inactive rows are not
 //! greyed.
 
 use crate::array_panel::{check, header, value_row};
 use crate::mirror_panel::Part;
-use crate::modifier_panel::{number, Style};
+use crate::modifier_panel::{number, Action, Style};
 use crate::solidify_settings::SolidifySettings;
 
 /// `SolidifySettings` of a `Modifier::Solidify`.
@@ -21,9 +22,9 @@ pub fn settings(thickness: f32, offset: f32, even: bool) -> SolidifySettings {
 pub fn rows(s: &SolidifySettings, i: usize, x0: i32, x1: i32, unit: i32, field: (&str, bool)) -> Vec<Vec<Part>> {
     let fx0 = x0 + ((x1 - x0) as f32 * 0.4).round() as i32;
     let label = |t: &str| (x0, fx0 - 1, t.to_string(), Style::PropLabel, None, false);
-    let cb = |heading: &str, on: bool, text: &str| {
+    let cb = |heading: &str, on: bool, text: &str, click: Option<Action>| {
         let mut r = if heading.is_empty() { vec![] } else { vec![label(heading)] };
-        r.push((fx0, fx0 + unit - 1, check(on), Style::Field, None, true));
+        r.push((fx0, fx0 + unit - 1, check(on), Style::Field, click, true));
         r.push((fx0 + unit + unit / 4, x1, text.to_string(), Style::Title, None, false));
         r
     };
@@ -31,9 +32,9 @@ pub fn rows(s: &SolidifySettings, i: usize, x0: i32, x1: i32, unit: i32, field: 
         vec![label("Mode"), (fx0, x1, s.mode.label().into(), Style::DropBox, None, false)],
         value_row("Thickness", i, x0, fx0, x1, unit, field),
         vec![label("Offset"), (fx0, x1, number(s.offset), Style::PropBox { corners: 0 }, None, true)],
-        cb("", s.use_even_offset, "Even Thickness"),
-        cb("Rim", s.use_rim, "Fill"),
-        cb("", s.use_rim_only, "Only Rim"),
+        cb("", s.use_even_offset, "Even Thickness", Some(Action::ToggleFlag(i, crate::mod_checkbox::Flag::SolidifyEven))),
+        cb("Rim", s.use_rim, "Fill", None),
+        cb("", s.use_rim_only, "Only Rim", None),
         vec![],
         vec![
             label("Vertex Group"),
@@ -51,7 +52,6 @@ pub fn rows(s: &SolidifySettings, i: usize, x0: i32, x1: i32, unit: i32, field: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modifier_panel::Action;
 
     fn text(r: &[Part]) -> Vec<&str> {
         r.iter().map(|p| p.2.as_str()).filter(|t| !t.is_empty()).collect()
@@ -78,6 +78,7 @@ mod tests {
     fn even_thickness_checkbox_follows_the_modifier() {
         let r = rows(&settings(0.2, 0.0, true), 0, 0, 299, 20, ("3|", true));
         assert_eq!(r[3][0].2, "\u{2713}");
+        assert_eq!(r[3][0].4, Some(Action::ToggleFlag(0, crate::mod_checkbox::Flag::SolidifyEven)));
         assert_eq!((r[1].len(), r[1][1].3), (2, Style::Editing));
     }
 }
