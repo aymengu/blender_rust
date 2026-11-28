@@ -1,0 +1,7 @@
+//! Native Infinimesh geometry engine: GPU-driven adaptive subdivision of quad patches.
+//!
+//! Migrated from github.com/aymenguentri1/infinimesh (same owner, no separate crate or dependency).
+//! The shaders are copied verbatim from that repository's `src/*.wgsl`; see docs/INFINIMESH_INTEGRATION_MAP.md.
+#![allow(dead_code)]
+
+pub mod shaders;
