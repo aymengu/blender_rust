@@ -63,6 +63,7 @@ mod graph_transform;
 #[allow(dead_code)]
 mod multires;
 mod multires_evaluate;
+mod multires_chunks;
 mod multires_mdisps;
 mod multires_settings;
 mod multires_reshape_vertcos;
