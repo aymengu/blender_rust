@@ -7,6 +7,7 @@
 use crate::mesh::Mesh;
 use crate::multires_chunks::ChunkedEval;
 use crate::multires_layers::LayerStack;
+use crate::multires_sculpt_undo::{affected_corners, StrokeUndo};
 use crate::multires_stroke::{stroke, Sharing, Touched};
 use crate::sculpt::{self, Brush};
 
@@ -17,6 +18,7 @@ pub struct MultiresSculpt {
     mask: Vec<f32>,
     adj: sculpt::Topo,
     shadow: Vec<[f32; 3]>,
+    undo: Option<StrokeUndo>,
 }
 
 impl MultiresSculpt {
@@ -33,12 +35,29 @@ impl MultiresSculpt {
         let adj = sculpt::adjacency(&mesh);
         let mask = vec![0.0; mesh.verts.len()];
         let shadow = mesh.verts.clone();
-        Some(MultiresSculpt { eval, sharing, mesh, mask, adj, shadow })
+        Some(MultiresSculpt { eval, sharing, mesh, mask, adj, shadow, undo: None })
     }
 
     /// The evaluated vertices at the top level.
     pub fn verts(&self) -> &[[f32; 3]] {
         &self.eval.verts
+    }
+
+    /// Starts recording the active layer grids the next dabs write (`sculpt_undo_push_begin`).
+    pub fn begin_stroke(&mut self, stack: &LayerStack) {
+        self.undo = Some(StrokeUndo::begin(stack));
+    }
+
+    /// Ends the stroke; the step swaps the grids back (undo) and forth (redo). `None` when nothing was recorded.
+    pub fn end_stroke(&mut self) -> Option<StrokeUndo> {
+        self.undo.take().filter(|u| !u.is_empty())
+    }
+
+    /// Re-reads the evaluated level from `stack` after its grids were swapped by an undo step.
+    pub fn resync(&mut self, stack: &LayerStack) {
+        self.eval.update_all(&stack.final_grids());
+        self.mesh.verts.clone_from(&self.eval.verts);
+        self.shadow.clone_from(&self.eval.verts);
     }
 
     /// One dab; the moved vertices go into the active layer. `None` when nothing moved or the active layer cannot
@@ -50,6 +69,9 @@ impl MultiresSculpt {
         let mut faces: Vec<usize> = moved.iter().flat_map(|&v| self.sharing.corners_of(v)).map(|c| self.eval.face_of_corner(c)).collect();
         faces.sort_unstable();
         faces.dedup();
+        if let (Some(u), false) = (self.undo.as_mut(), moved.is_empty()) {
+            u.note(stack, &affected_corners(&self.eval, &self.sharing, &faces));
+        }
         let touched = if moved.is_empty() { None } else { stroke(stack, &mut self.eval, &self.sharing, &faces, &self.mesh.verts) };
         match touched {
             Some(_) => moved.iter().for_each(|&v| self.shadow[v] = self.mesh.verts[v]),
