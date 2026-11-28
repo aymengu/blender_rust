@@ -41,6 +41,9 @@ def main():
         print("fmt/clippy PR with label no-behaviour-change: Blender reference not required.\n"
               "Reviewer: confirm the diff is formatting/lint only and tests are unchanged.")
         return 0
+    # Owner-approved migration of aymenguentri1/infinimesh (epic #874): not a Blender port. Needs the label AND the epic link.
+    if "infinimesh-migration" in labels and re.search(r"part of\s+#874\b", body, re.I):
+        print("Infinimesh migration PR (epic #874): Blender reference not required."); return 0
     m = re.search(r"##\s*Blender source ported from\s*(.*?)(?=\n##\s|\Z)", body, re.S | re.I)
     section = m.group(1) if m else ""
     refs = sorted(set(re.findall(r"(?:source|scripts|release|intern|extern|tools|doc)/[\w.\-+/]+", section)))
