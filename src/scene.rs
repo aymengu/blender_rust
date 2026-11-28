@@ -1340,7 +1340,7 @@ impl Scene {
         let active = self.active;
         let second: Option<Vec<[f32; 3]>> = self.objects.iter().find(|o| o.selected && Some(o.id) != active).and_then(|o| {
             let me = o.mesh()?;
-            Some(modifiers::evaluate(me, &o.modifiers).verts)
+            Some(modifiers::evaluate_with(me, &o.modifiers, &modifiers::EvalCtx::default()).verts)
         });
         let mut result = Err(Error::Unsupported);
         let changed = self.edit_active_object(|o| {
