@@ -60,6 +60,13 @@ impl LayerStack {
         s
     }
 
+    /// The same stack with the grids dropped: names, strengths and visibility only, for drawing the panel without
+    /// copying the displacement data of a dense mesh.
+    pub fn without_grids(&self) -> LayerStack {
+        let layers = self.layers.iter().map(|l| Layer { name: l.name.clone(), strength: l.strength, visible: l.visible, grids: Vec::new() }).collect();
+        LayerStack { corners: self.corners, top: self.top, layers, active: self.active }
+    }
+
     /// Stored top level.
     pub fn top_level(&self) -> usize {
         self.top

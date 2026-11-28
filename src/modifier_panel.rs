@@ -59,6 +59,8 @@ pub enum Action {
     Increase(usize),
     /// The target picker of a Shrinkwrap or Boolean: the next other mesh object, then none.
     CycleTarget(usize),
+    /// A widget of the Multires body (`multires_panel`): the modifier and what was clicked.
+    Multires(usize, crate::multires_panel::Action),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +155,8 @@ pub enum Body {
     Array(crate::array_panel::Values),
     Solidify(crate::solidify_settings::SolidifySettings),
     Bevel(crate::bevel_settings::BevelSettings),
+    /// The settings and layer list of a Multires modifier (no grids) and which of its five subpanels are open.
+    Multires(Box<(crate::multires_settings::MultiresModifier, [bool; 5])>),
 }
 
 /// What the panel shows: the active mesh object, its modifiers and the active one.
@@ -197,6 +201,10 @@ impl PanelState {
                                 })),
                                 Modifier::Solidify { thickness, offset, even } => Some(Body::Solidify(crate::solidify_panel::settings(*thickness, *offset, *even))),
                                 Modifier::Bevel { width, segments } => Some(Body::Bevel(crate::bevel_panel::settings(*width, *segments))),
+                                Modifier::Multires(mr) => {
+                                    let toggled = o.mod_flags.get(i).map_or(0, |f| f.subpanels_toggled);
+                                    Some(Body::Multires(Box::new((mr.view(), std::array::from_fn(|k| crate::mod_subpanel::is_open(m, toggled, k))))))
+                                }
                                 _ => None,
                             },
                             field: m.main_value().map(|(l, v, u)| format!("{l}: {}{u}", number(v))),
@@ -397,6 +405,7 @@ pub fn widgets(user: &UserDef, window: Rcti, st: &PanelState) -> Vec<Widget> {
                 Body::Array(v) => crate::array_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
                 Body::Solidify(v) => crate::solidify_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
                 Body::Bevel(v) => crate::bevel_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
+                Body::Multires(b) => crate::multires_panel::rows(&b.0, i, b.1, x0, x1, unit),
             };
             for parts in parts_list {
                 if parts.is_empty() {
@@ -675,6 +684,7 @@ pub fn apply(scene: &mut Scene, add_open: &mut bool, action: Action) -> bool {
         Action::Decrease(i) => scene.panel_adjust_modifier(i, -1),
         Action::Increase(i) => scene.panel_adjust_modifier(i, 1),
         Action::CycleTarget(i) => scene.panel_cycle_target(i),
+        Action::Multires(i, a) => scene.panel_multires(i, a, false),
     }
 }
 
@@ -1230,5 +1240,32 @@ mod tests {
         assert_ne!(on, off, "RESTRICT_VIEW_OFF and RESTRICT_VIEW_ON differ");
         /* No box: the corner of the rect keeps the background. */
         assert_eq!(on[(24 - 1 - 2) * 24 + 2], 0xff101010);
+    }
+
+    #[test]
+    fn multires_body_lists_levels_layers_header_and_add_button_and_clicks_reach_the_scene() {
+        use crate::multires_layers_ui::Action as L;
+        use crate::multires_panel::Action as M;
+        let mut s = Scene::startup();
+        s.active = s.objects.iter().find(|o| o.mesh().is_some()).map(|o| o.id);
+        assert!(s.panel_add_modifier(Modifier::multires(0)));
+        let user = UserDef::from_window_scale(1.0);
+        let ws = widgets(&user, window(), &PanelState::of(&s, false));
+        assert!(ws.iter().any(|w| w.label == "Layers" && w.style == Style::Title), "Layers header");
+        let i = s.objects[s.index_of(s.active.unwrap()).unwrap()].modifiers.len() - 1;
+        /* The Layers subpanel is registered closed: its header opens it, then the add button shows. */
+        assert!(ws.iter().all(|w| w.action != Some(Action::Multires(i, M::Layer(L::Add)))));
+        let hdr = ws.iter().find(|w| w.label == "Layers").unwrap().action.unwrap();
+        assert_eq!(hdr, Action::ToggleSubpanel(i, 4));
+        apply(&mut s, &mut false, hdr);
+        let ws = widgets(&user, window(), &PanelState::of(&s, false));
+        let add = ws.iter().find(|w| w.action == Some(Action::Multires(i, M::Layer(L::Add)))).expect("add button");
+        assert_eq!(add.label, "+");
+        apply(&mut s, &mut false, add.action.unwrap());
+        let n = match &s.objects[s.index_of(s.active.unwrap()).unwrap()].modifiers[i] {
+            Modifier::Multires(m) => m.layers.layers.len(),
+            _ => 0,
+        };
+        assert_eq!(n, 2);
     }
 }

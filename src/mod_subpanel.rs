@@ -1,6 +1,6 @@
 //! Open state of the subpanels of a modifier panel (`ModifierData::ui_expand_flag`, bit 0 the root panel, bit `k + 1`
 //! the `k`-th subpanel in registration order, `UI_SUBPANEL_DATA_EXPAND_1..`). Subpanels are registered closed
-//! (`PANEL_TYPE_DEFAULT_CLOSED`, MOD_ui_common.cc:516) except where the kind's `init_data` sets a bit: Array opens
+//! (`PANEL_TYPE_DEFAULT_CLOSED`, MOD_ui_common.cc:516; Multires opens Subdivision, MOD_multires.cc:58) except where the kind's `init_data` sets a bit: Array opens
 //! Relative Offset (`UI_SUBPANEL_DATA_EXPAND_1`, MOD_array.cc:61). `ModFlags::subpanels_toggled` keeps the bits
 //! clicked away from that default; a header click (`ui_handle_panel_header`) flips one.
 
@@ -10,7 +10,7 @@ use crate::scene::Scene;
 /// Subpanels open when the modifier is added, as bits `1 << k`.
 pub fn default_open(m: &Modifier) -> u16 {
     match m {
-        Modifier::Array { .. } => 1,
+        Modifier::Array { .. } | Modifier::Multires(_) => 1,
         _ => 0,
     }
 }

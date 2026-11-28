@@ -196,6 +196,11 @@ pub struct MultiresModifier {
 }
 
 impl MultiresModifier {
+    /// What the Properties panel draws: the settings and the layer list without the grids (`LayerStack::without_grids`).
+    pub fn view(&self) -> MultiresModifier {
+        MultiresModifier { settings: self.settings.clone(), layers: self.layers.without_grids() }
+    }
+
     /// A default modifier (`init_data`: all levels 0) for a base mesh with `corners` face corners.
     pub fn new(corners: usize) -> Self {
         MultiresModifier { settings: MultiresSettings::default(), layers: LayerStack::new(corners) }
