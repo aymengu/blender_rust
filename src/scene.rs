@@ -1373,6 +1373,23 @@ impl Scene {
         result
     }
 
+    /// A widget of the Multires panel body on modifier `i` of the active object: operator buttons run
+    /// `multires_run` (they act on the active modifier, so `i` becomes it), the rest edits the modifier (one undo step).
+    pub fn panel_multires(&mut self, i: usize, a: crate::multires_panel::Action, sculpt_mode: bool) -> bool {
+        use crate::multires_panel::Action as A;
+        match a {
+            A::Run(op) => {
+                self.panel_select_modifier(i);
+                self.multires_run(op, sculpt_mode).is_ok()
+            }
+            A::ToggleSection(_) | A::ToggleLayers => false,
+            a => self.edit_active_object(|o| match o.modifiers.get_mut(i) {
+                Some(Modifier::Multires(m)) => crate::multires_panel::apply(m, a, sculpt_mode),
+                _ => false,
+            }),
+        }
+    }
+
     /// Makes modifier `i` of the active object the active one (not an undo step, as in Blender).
     pub fn panel_select_modifier(&mut self, i: usize) -> bool {
         let Some(idx) = self.active.and_then(|id| self.index_of(id)) else { return false };
