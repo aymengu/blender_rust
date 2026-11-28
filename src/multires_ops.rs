@@ -2,6 +2,8 @@
 //! acting on a `MultiresModifier` and the base mesh of the object. The caller pushes the undo step.
 //! Deviations: Reshape skips `multires_reshape_smooth_object_grids_with_details`; with several layers the
 //! active layer takes the change so the shape at the top level is reproduced exactly and the other layers stay.
+//! Apply Base reads the new base positions from the top level vertices (`multires_reshape_apply_base_update_mesh_coords`
+//! reads the limit surface at grid corner (1,1); this port evaluates plain subdivision levels).
 
 use crate::mesh::Mesh;
 use crate::multires_reshape::apply_base_refit_base_mesh;
@@ -161,5 +163,21 @@ mod tests {
         m.layers.layers[0].visible = false;
         assert_eq!(apply_base(&mut m, &mut base.clone(), false), Err(Error::ActiveLayerHidden));
         assert_eq!(run(&mut m, &mut base, Action::Unsubdivide, false, None), Err(Error::Unsupported));
+    }
+
+    #[test]
+    fn apply_base_with_a_moved_base_leaves_the_top_level_surface_in_place() {
+        for heuristic in [false, true] {
+            let (mut base, mut m) = two_levels();
+            m.layers.add_layer("Detail");
+            m.layers.layers[1].grids[3].disps[7] = [0.05, -0.02, 0.04];
+            base.verts[2][0] += 0.25;
+            base.verts[6][2] -= 0.15;
+            let shape = m.layers.evaluate(&base, 2).verts;
+            apply_base(&mut m, &mut base, heuristic).unwrap();
+            let after = m.layers.evaluate(&base, 2).verts;
+            assert_eq!(after.len(), shape.len());
+            assert!(after.iter().zip(&shape).all(|(a, b)| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)), "heuristic {heuristic}");
+        }
     }
 }
