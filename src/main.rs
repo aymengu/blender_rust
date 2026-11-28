@@ -293,6 +293,7 @@ mod outliner_iconrow;
 mod icon_theme;
 mod object_tab_context;
 mod object_tab_panels;
+mod object_tab_motion_paths;
 mod object_tab_relations;
 mod object_tab_visibility;
 mod object_tab_view;
