@@ -6,3 +6,4 @@
 
 pub mod patch;
 pub mod shaders;
+pub mod subdivision;
