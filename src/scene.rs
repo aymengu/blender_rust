@@ -332,6 +332,14 @@ struct Snapshot {
     local_view: Option<Vec<u32>>,
 }
 
+/// One undo step: the whole scene, or (Multires sculpt strokes, `sculpt_undo.cc` geometry nodes) only the grids the
+/// stroke touched, which the step swaps with the current ones in both directions.
+#[derive(Clone)]
+enum Step {
+    Full(Snapshot),
+    Stroke { id: u32, modifier: usize, step: crate::multires_sculpt_undo::StrokeUndo },
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectAction {
     Select,
@@ -345,8 +353,8 @@ pub struct Scene {
     /// The active object (`BKE_view_layer_active_object_get()`), by id.
     pub active: Option<u32>,
     next_id: u32,
-    undo: Vec<Snapshot>,
-    redo: Vec<Snapshot>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
     /// Seed of the next Select Random (it counts up so that repeating the operator picks another set).
     select_seed: u32,
     /// `Scene::r.cfra`, the current frame (the Build modifier depends on it); kept out of the undo steps.
@@ -453,10 +461,9 @@ impl Scene {
     /// The base mesh and the layer stack of the Multires modifier of object `id` when it has stored levels (the
     /// active modifier when it is a Multires, else the first), for sculpting; drops the evaluated mesh.
     pub fn multires_parts_mut(&mut self, id: u32) -> Option<(&Mesh, &mut crate::multires_layers::LayerStack)> {
+        let idx = self.multires_index(id)?;
         let i = self.index_of(id)?;
         let o = &mut self.objects[i];
-        let is_mr = |m: &Modifier| matches!(m, Modifier::Multires(_));
-        let idx = Some(o.active_modifier).filter(|&k| o.modifiers.get(k).is_some_and(is_mr)).or_else(|| o.modifiers.iter().position(is_mr))?;
         let (ObjectData::Mesh(base), Modifier::Multires(m)) = (&o.data, &mut o.modifiers[idx]) else { return None };
         if m.layers.top_level() == 0 {
             return None;
@@ -808,11 +815,37 @@ impl Scene {
 
     /// `ED_undo_push()`: call before the operator changes the scene.
     pub fn push_undo(&mut self) {
-        self.undo.push(self.snapshot());
+        let step = Step::Full(self.snapshot());
+        self.push_step(step);
+    }
+
+    fn push_step(&mut self, step: Step) {
+        self.undo.push(step);
         if self.undo.len() > UNDO_MAX {
             self.undo.remove(0);
         }
         self.redo.clear();
+    }
+
+    /// The undo step of a Multires sculpt stroke on modifier `modifier` of object `id` (`sculpt_undo_push_end`).
+    pub fn push_stroke_undo(&mut self, id: u32, modifier: usize, step: crate::multires_sculpt_undo::StrokeUndo) {
+        self.push_step(Step::Stroke { id, modifier, step });
+    }
+
+    /// Index of the Multires modifier `multires_parts_mut` sculpts on object `id`.
+    pub fn multires_index(&self, id: u32) -> Option<usize> {
+        let o = &self.objects[self.index_of(id)?];
+        let is_mr = |m: &Modifier| matches!(m, Modifier::Multires(_));
+        Some(o.active_modifier).filter(|&k| o.modifiers.get(k).is_some_and(is_mr)).or_else(|| o.modifiers.iter().position(is_mr))
+    }
+
+    /// Swaps a stroke step with the grids of its modifier; false when the object or modifier is gone.
+    fn swap_stroke(&mut self, id: u32, modifier: usize, step: &mut crate::multires_sculpt_undo::StrokeUndo) -> bool {
+        let Some(i) = self.index_of(id) else { return false };
+        let o = &mut self.objects[i];
+        let Some(Modifier::Multires(m)) = o.modifiers.get_mut(modifier) else { return false };
+        o.eval = None;
+        step.swap(&mut m.layers)
     }
 
     /// Drops the step `push_undo()` made (a cancelled operator).
@@ -822,15 +855,33 @@ impl Scene {
 
     pub fn undo(&mut self) -> bool {
         let Some(prev) = self.undo.pop() else { return false };
-        self.redo.push(self.snapshot());
-        self.restore(prev);
+        match prev {
+            Step::Full(prev) => {
+                let now = Step::Full(self.snapshot());
+                self.redo.push(now);
+                self.restore(prev);
+            }
+            Step::Stroke { id, modifier, mut step } => {
+                self.swap_stroke(id, modifier, &mut step);
+                self.redo.push(Step::Stroke { id, modifier, step });
+            }
+        }
         true
     }
 
     pub fn redo(&mut self) -> bool {
         let Some(next) = self.redo.pop() else { return false };
-        self.undo.push(self.snapshot());
-        self.restore(next);
+        match next {
+            Step::Full(next) => {
+                let now = Step::Full(self.snapshot());
+                self.undo.push(now);
+                self.restore(next);
+            }
+            Step::Stroke { id, modifier, mut step } => {
+                self.swap_stroke(id, modifier, &mut step);
+                self.undo.push(Step::Stroke { id, modifier, step });
+            }
+        }
         true
     }
 
@@ -4020,5 +4071,35 @@ mod tests {
         ms.dab(stack, crate::sculpt::Brush::Draw, centre, 5.0, 1.0, false, [false; 3]).expect("moved");
         assert_ne!(stack.layers[stack.active], layer_before);
         assert_eq!(s.objects[s.index_of(id).unwrap()].mesh().unwrap(), &base_before);
+    }
+
+    #[test]
+    fn multires_stroke_undo_swaps_only_grids_and_redo_repeats_it() {
+        use crate::multires_settings::{Action as Op, SubdivideMode};
+        let mut s = Scene::startup();
+        let id = s.objects.iter().find(|o| o.mesh().is_some()).map(|o| o.id).unwrap();
+        s.active = Some(id);
+        assert!(s.panel_add_modifier(Modifier::multires(0)));
+        s.multires_run(Op::Subdivide(SubdivideMode::CatmullClark), false).unwrap();
+        let layers = |s: &Scene| match &s.objects[s.index_of(id).unwrap()].modifiers[s.multires_index(id).unwrap()] {
+            Modifier::Multires(m) => m.layers.clone(),
+            _ => unreachable!(),
+        };
+        let before = layers(&s);
+        let modifier = s.multires_index(id).unwrap();
+        let (base, stack) = s.multires_parts_mut(id).unwrap();
+        let mut ms = crate::multires_sculpt::MultiresSculpt::new(base, stack, 4).unwrap();
+        ms.begin_stroke(stack);
+        let centre = base.verts[0];
+        ms.dab(stack, crate::sculpt::Brush::Draw, centre, 5.0, 1.0, false, [false; 3]).expect("moved");
+        let step = ms.end_stroke().unwrap();
+        let after = layers(&s);
+        assert_ne!(after, before);
+        s.push_stroke_undo(id, modifier, step);
+        assert!(s.undo());
+        assert_eq!(layers(&s), before);
+        assert!(s.redo());
+        assert_eq!(layers(&s), after);
+        assert!(s.undo() && s.undo(), "the earlier subdivide step is still below");
     }
 }

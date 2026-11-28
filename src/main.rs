@@ -1666,7 +1666,7 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if let Some(sc) = self.sculpt.as_mut().filter(|sc| sc.in_stroke()) {
-                    sc.end_stroke();
+                    sc.end_stroke(&mut self.scene);
                     gfx.window.request_redraw();
                     return;
                 }
