@@ -1293,7 +1293,7 @@ impl Scene {
 
     // The properties editor panel acts on the active object (not on every selected one), like Blender's buttons.
 
-    fn edit_active_object(&mut self, f: impl FnOnce(&mut Object) -> bool) -> bool {
+    pub(crate) fn edit_active_object(&mut self, f: impl FnOnce(&mut Object) -> bool) -> bool {
         self.edit_active_object_impl(f, true)
     }
 
