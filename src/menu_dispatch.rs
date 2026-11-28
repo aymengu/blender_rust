@@ -67,6 +67,10 @@ pub enum Command {
     BeginTransform(TransformKind),
     /// `object.origin_clear`.
     OriginClear,
+    /// `object.origin_set` type ORIGIN_GEOMETRY (median center).
+    OriginToGeometry,
+    /// `object.origin_set` type ORIGIN_CURSOR: needs the 3D cursor, so the caller runs it.
+    OriginToCursor,
     /// `object.parent_clear` with `type` CLEAR (false) or CLEAR_KEEP_TRANSFORM (true).
     ParentClear { keep_transform: bool },
     /// `object.shade_smooth` (true) / `object.shade_flat` (false).
@@ -168,6 +172,11 @@ pub fn command_of(idname: &str, props: &[(&str, &str)]) -> Option<Command> {
             _ => None,
         },
         "object.origin_clear" => Some(Command::OriginClear),
+        "object.origin_set" => match prop(props, "type")?.as_str() {
+            "ORIGIN_GEOMETRY" => Some(Command::OriginToGeometry),
+            "ORIGIN_CURSOR" => Some(Command::OriginToCursor),
+            _ => None,
+        },
         "object.duplicate_move" => Some(Command::Duplicate),
         "object.join" => Some(Command::Join),
         "object.delete" => Some(Command::Delete),
@@ -277,6 +286,8 @@ pub fn apply_with_symmetry(scene: &mut Scene, cmd: Command, symm: [bool; 3]) -> 
         Command::MirrorLocal(a) => scene.mirror_objects_local(a) > 0,
         Command::BeginTransform(_) => false,
         Command::OriginClear => scene.origin_clear() > 0,
+        Command::OriginToGeometry => scene.origin_to_geometry() > 0,
+        Command::OriginToCursor => false,
         Command::ParentClear { keep_transform } => scene.parent_clear(keep_transform) > 0,
         Command::Shade(smooth) => scene.set_smooth(smooth) > 0,
         Command::SnapSelectionToGrid => scene.snap_selected_to_grid(1.0) > 0,
@@ -504,6 +515,26 @@ mod tests {
         assert!(apply(&mut s, Command::SelectAll(A::Invert)));
         assert_eq!(s.selected_count(), 0);
         assert!(!apply(&mut s, Command::SelectAll(A::Deselect)));
+    }
+
+    #[test]
+    fn set_origin_items_map_to_commands_and_cursor_keeps_the_mesh_in_place() {
+        use crate::object_menu::ORIGIN_SET;
+        let cmds: Vec<_> = ORIGIN_SET.iter().map(|r| command_of_row(r)).collect();
+        assert_eq!(cmds, [None, Some(Command::OriginToGeometry), Some(Command::OriginToCursor), None, None]);
+        let mut s = scene();
+        s.add_primitive(Primitive::UvSphere, [1.0, 0.0, 0.0]);
+        let world = |s: &Scene| {
+            let o = s.active_object().unwrap();
+            let m = o.world_matrix();
+            let v = o.mesh().unwrap().verts[0];
+            [v[0] * m[0][0] + v[1] * m[1][0] + v[2] * m[2][0] + m[3][0], v[0] * m[0][1] + v[1] * m[1][1] + v[2] * m[2][1] + m[3][1], v[0] * m[0][2] + v[1] * m[1][2] + v[2] * m[2][2] + m[3][2]]
+        };
+        let before = world(&s);
+        assert!(s.origin_to_point([0.5, 2.0, 0.0]) > 0);
+        assert_eq!(s.active_object().unwrap().loc, [0.5, 2.0, 0.0]);
+        let after = world(&s);
+        assert!((0..3).all(|k| (before[k] - after[k]).abs() < 1e-4));
     }
 
     #[test]

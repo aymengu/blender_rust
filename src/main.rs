@@ -1268,9 +1268,14 @@ impl ApplicationHandler for App {
                                     self.rv3d.update(&self.v3d, rw, rh);
                                     self.xform = transform::Transform::begin_with_pivot(mode, &mut self.scene, mval, &self.rv3d, true, self.pivot_point, self.cursor3d);
                                 }
-                            } else if let Some(cmd @ (menu_dispatch::Command::SnapSelectionToCursor | menu_dispatch::Command::SnapSelectionToCursorOffset | menu_dispatch::Command::SnapCursorToSelected | menu_dispatch::Command::SnapCursorToCenter | menu_dispatch::Command::SnapCursorToActive | menu_dispatch::Command::SnapCursorToGrid)) = menu_dispatch::command_of_row(&row) {
+                            } else if let Some(cmd @ (menu_dispatch::Command::OriginToCursor | menu_dispatch::Command::SnapSelectionToCursor | menu_dispatch::Command::SnapSelectionToCursorOffset | menu_dispatch::Command::SnapCursorToSelected | menu_dispatch::Command::SnapCursorToCenter | menu_dispatch::Command::SnapCursorToActive | menu_dispatch::Command::SnapCursorToGrid)) = menu_dispatch::command_of_row(&row) {
                                 /* The snap operators that read or move the 3D cursor. */
                                 match cmd {
+                                    menu_dispatch::Command::OriginToCursor => {
+                                        if self.scene.origin_to_point(self.cursor3d) > 0 {
+                                            scene_changed(&mut self.scene, &mut self.taa);
+                                        }
+                                    }
                                     menu_dispatch::Command::SnapSelectionToCursor => {
                                         if self.scene.selection_each_to_point(self.cursor3d) > 0 {
                                             scene_changed(&mut self.scene, &mut self.taa);
@@ -1409,11 +1414,19 @@ impl ApplicationHandler for App {
                         /* Opens the Add menu below the button, like Shift + A does at the cursor. */
                         Some(Action::MenuAdd) => self.add_menu = anchor,
                         /* The sculpt mode pull-downs (`VIEW3D_MT_sculpt`, `VIEW3D_MT_mask`, `VIEW3D_MT_face_sets`). */
-                        Some(a @ (Action::MenuSculpt | Action::MenuMask | Action::MenuFaceSets | Action::MenuView | Action::MenuSelect)) => {
+                        Some(a @ (Action::MenuSculpt | Action::MenuMask | Action::MenuFaceSets | Action::MenuView | Action::MenuSelect | Action::MenuObject)) => {
                             let stroke_mode = self.sculpt.is_some();
+                            /* `context.object.type` of `VIEW3D_MT_object.draw`. */
+                            let object_type = self.scene.active_object().map(|o| match o.data {
+                                scene::ObjectData::Mesh(_) => "MESH",
+                                scene::ObjectData::Camera => "CAMERA",
+                                scene::ObjectData::Light(_) => "LIGHT",
+                                scene::ObjectData::Empty(_) => "EMPTY",
+                            });
                             self.header_menu = anchor.zip(header_menu_of(a)).map(|(p, w)| {
                                 let mut m = header_menu::HeaderMenu::open(w, p);
                                 m.view.stroke_mode = stroke_mode;
+                                m.object_type = object_type;
                                 m
                             });
                         }
