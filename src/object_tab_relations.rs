@@ -15,6 +15,10 @@ pub enum Kind {
     Enum,
     Toggle,
     Number,
+    /// `layout.label(text=...)`: the text is `Row::label`, spanning the row.
+    Label,
+    /// An operator button spanning the row, text `Row::label`.
+    Button,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,11 +74,17 @@ pub fn widgets(user: &UserDef, g: &[Vec<Row>], ix0: i32, ix1: i32, body_top: i32
         for r in rows {
             let (ymax, ymin) = (y, y - cell + 1);
             let w = |xmin, xmax, label: &str, style| Widget { rect: Rcti { xmin, xmax, ymin, ymax }, label: label.into(), style, action: None, centered: false };
+            if matches!(r.kind, Kind::Label | Kind::Button) {
+                let style = if r.kind == Kind::Label { Style::Title } else { Style::Button };
+                out.push(Widget { centered: r.kind == Kind::Button, ..w(ix0, ix1, r.label, style) });
+                y -= sc(user, PITCH);
+                continue;
+            }
             out.push(w(ix0, fx0 - 1, r.label, Style::PropLabel));
             let style = match r.kind {
                 Kind::Enum => Style::DropBox,
                 Kind::Number => Style::PropBox { corners: 0 },
-                Kind::Id | Kind::Toggle => Style::Field,
+                Kind::Id | Kind::Toggle | Kind::Label | Kind::Button => Style::Field,
             };
             let xmax = if r.kind == Kind::Toggle { fx0 + cell - 1 } else { ix1 };
             out.push(w(fx0, xmax, &r.value, style));
