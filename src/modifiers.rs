@@ -7,6 +7,7 @@
 use crate::mesh::{Mesh, V3};
 use crate::mesh_boolean::BoolOp;
 use crate::mesh_deform::{CastShape, DeformMode, DisplaceDir};
+use crate::multires_settings::MultiresModifier;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Modifier {
@@ -33,6 +34,8 @@ pub enum Modifier {
     Decimate { ratio: f32 },
     /// Catmull-Clark subdivision (`MOD_subsurf.cc`): `levels` is Levels Viewport.
     Subsurf { levels: u32 },
+    /// Multiresolution (`MOD_multires.cc`): settings plus displacement layers; shows the viewport level.
+    Multires(Box<MultiresModifier>),
     /// Cut edges sharper than the angle (degrees).
     EdgeSplit { angle: f32 },
     /// Frames of the given thickness instead of faces.
@@ -144,6 +147,11 @@ impl Modifier {
         Modifier::Subsurf { levels: 1 }
     }
 
+    /// Default Multires (`init_data`: levels 0) for a base mesh with `corners` face corners.
+    pub fn multires(corners: usize) -> Modifier {
+        Modifier::Multires(Box::new(MultiresModifier::new(corners)))
+    }
+
     pub fn decimate(ratio: f32) -> Modifier {
         Modifier::Decimate { ratio }
     }
@@ -242,6 +250,7 @@ impl Modifier {
             Modifier::Cast { .. } => "Cast",
             Modifier::Decimate { .. } => "Decimate",
             Modifier::Subsurf { .. } => "Subdivision Surface",
+            Modifier::Multires(_) => "Multires",
             Modifier::EdgeSplit { .. } => "Edge Split",
             Modifier::Wireframe { .. } => "Wireframe",
             Modifier::Weld { .. } => "Weld",
@@ -293,6 +302,7 @@ impl Modifier {
             Modifier::Cast { shape, factor, .. } => format!(": {} {}", shape.label(), num(*factor)),
             Modifier::Decimate { ratio } => format!(" {}", num(*ratio)),
             Modifier::Subsurf { levels } => format!(" level {levels}"),
+            Modifier::Multires(m) => format!(" level {}/{}", m.settings.levels.lvl, m.settings.levels.totlvl),
             Modifier::EdgeSplit { angle } => format!(" {}\u{b0}", num(*angle)),
             Modifier::Wireframe { thickness } => format!(" {} m", num(*thickness)),
             Modifier::Weld { distance } => format!(" {} m", num(*distance)),
@@ -348,6 +358,7 @@ impl Modifier {
             Modifier::Cast { factor, .. } => *factor = round((*factor + 0.1 * n).clamp(0.0, 1.0)),
             Modifier::Decimate { ratio } => *ratio = round((*ratio + 0.05 * n).clamp(0.01, 1.0)),
             Modifier::Subsurf { levels } => *levels = (*levels as f32 + n).round().clamp(0.0, 6.0) as u32,
+            Modifier::Multires(m) => m.settings.levels.set_level(m.settings.levels.lvl + n.round() as i32),
             Modifier::EdgeSplit { angle } => *angle = round((*angle + 5.0 * n).clamp(0.0, 180.0)),
             Modifier::Wireframe { thickness } => *thickness = round((*thickness + 0.005 * n).max(0.001)),
             Modifier::Weld { distance } => *distance = round((*distance + 0.001 * n).max(0.0001)),
@@ -383,6 +394,7 @@ impl Modifier {
             Modifier::Cast { factor, .. } => ("Factor", *factor, ""),
             Modifier::Decimate { ratio } => ("Ratio", *ratio, ""),
             Modifier::Subsurf { levels } => ("Levels Viewport", *levels as f32, ""),
+            Modifier::Multires(m) => ("Levels Viewport", m.settings.levels.lvl as f32, ""),
             Modifier::EdgeSplit { angle } => ("Angle", *angle, " deg"),
             Modifier::Wireframe { thickness } => ("Thickness", *thickness, " m"),
             Modifier::Weld { distance } => ("Distance", *distance, " m"),
@@ -418,6 +430,7 @@ impl Modifier {
             Modifier::Cast { factor, .. } => *factor = v.clamp(0.0, 1.0),
             Modifier::Decimate { ratio } => *ratio = v.clamp(0.01, 1.0),
             Modifier::Subsurf { levels } => *levels = v.round().clamp(0.0, 6.0) as u32,
+            Modifier::Multires(m) => m.settings.levels.set_level(v.round() as i32),
             Modifier::EdgeSplit { angle } => *angle = v.clamp(0.0, 180.0),
             Modifier::Wireframe { thickness } => *thickness = v.max(0.001),
             Modifier::Weld { distance } => *distance = v.max(0.0001),
@@ -481,6 +494,7 @@ impl Modifier {
             Modifier::Cast { shape, factor, radius } => mesh.casted(*shape, *factor, *radius),
             Modifier::Decimate { ratio } => mesh.decimated(*ratio),
             Modifier::Subsurf { levels } => mesh.subdivided(*levels),
+            Modifier::Multires(m) => m.apply(mesh),
             Modifier::EdgeSplit { angle } => mesh.edge_split(*angle),
             Modifier::Wireframe { thickness } => mesh.wireframed(*thickness),
             Modifier::Weld { distance } => mesh.merged_by_distance(*distance).0,
@@ -551,6 +565,21 @@ pub fn resync_flags(before: &[Modifier], after: &[Modifier], flags: &mut Vec<Mod
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multires_in_the_stack_shows_the_viewport_level() {
+        let cube = Mesh::cube(2.0);
+        let mut m = Modifier::multires(24);
+        assert_eq!(evaluate(&cube, &[m.clone()]).faces.len(), 6);
+        if let Modifier::Multires(mm) = &mut m {
+            mm.subdivide(crate::multires_settings::SubdivideMode::CatmullClark, false);
+            mm.subdivide(crate::multires_settings::SubdivideMode::CatmullClark, false);
+        }
+        assert_eq!(evaluate(&cube, &[m.clone()]).verts, cube.subdivided(2).verts);
+        assert!(m.set_main_value(1.0));
+        assert_eq!(evaluate(&cube, &[m.clone()]).faces.len(), 24);
+        assert!(m.summary().ends_with(" level 1/2"));
+    }
 
     #[test]
     fn the_main_value_can_be_read_and_typed() {
@@ -651,6 +680,7 @@ mod tests {
         assert_eq!(evaluate(&cube, &[Modifier::Subsurf { levels: 0 }]).faces.len(), 6);
         assert_eq!(evaluate(&cube, &[Modifier::Subsurf { levels: 2 }]).faces.len(), 96);
         assert_eq!(Modifier::subsurf().label(), "Subdivision Surface");
+        assert_eq!(Modifier::multires(24).label(), "Multires");
         let mut m = Modifier::subsurf();
         m.set_main_value(9.0);
         assert_eq!(m, Modifier::Subsurf { levels: 6 });
