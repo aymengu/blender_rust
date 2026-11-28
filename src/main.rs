@@ -298,6 +298,7 @@ mod object_tab_context;
 mod object_tab_panels;
 mod object_tab_motion_paths;
 mod object_tab_instancing;
+mod object_tab_custom_props;
 mod object_tab_lineart;
 mod object_tab_relations;
 mod object_tab_visibility;
@@ -1480,6 +1481,10 @@ impl ApplicationHandler for App {
                 };
                 if let Some(label) = tp.as_ref().filter(|_| tp_window.is_some_and(|w| w.isect_pt_v(self.cursor))).and_then(|l| object_tab_view::header_at(l, user, self.cursor)) {
                     self.object_panels.click(label, self.modifiers.control_key());
+                    gfx.window.request_redraw();
+                    return;
+                }
+                if tp.as_ref().is_some_and(|l| object_tab_custom_props::new_button_at(&l.widgets, self.cursor)) && self.scene.add_custom_prop().is_some() {
                     gfx.window.request_redraw();
                     return;
                 }

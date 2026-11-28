@@ -25,6 +25,8 @@ pub enum Kind {
     /// `row(heading=...)` with a `text=""` checkbox then a field in a sub-row: the checkbox state is `Row::caption`
     /// (a check mark or empty), the field text `Row::value`.
     ToggleField,
+    /// A custom property row (`rna_prop_ui.draw`): `Row::value` is the key and the value text, tab separated.
+    Custom,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -91,6 +93,13 @@ pub fn widgets(user: &UserDef, g: &[Vec<Row>], ix0: i32, ix1: i32, body_top: i32
                 y -= sc(user, PITCH);
                 continue;
             }
+            if r.kind == Kind::Custom {
+                let (key, val) = r.value.split_once('\t').unwrap_or((&r.value, ""));
+                out.push(w(ix0, fx0 - 1, key, Style::PropLabel));
+                out.push(w(fx0, ix1, val, Style::PropBox { corners: 0 }));
+                y -= sc(user, PITCH);
+                continue;
+            }
             out.push(w(ix0, fx0 - 1, r.label, Style::PropLabel));
             if r.kind == Kind::ToggleField {
                 out.push(w(fx0, fx0 + cell - 1, r.caption, Style::Field));
@@ -101,7 +110,7 @@ pub fn widgets(user: &UserDef, g: &[Vec<Row>], ix0: i32, ix1: i32, body_top: i32
             let style = match r.kind {
                 Kind::Enum => Style::DropBox,
                 Kind::Number => Style::PropBox { corners: 0 },
-                Kind::Id | Kind::Toggle | Kind::Label | Kind::Button | Kind::Expand | Kind::ToggleField => Style::Field,
+                Kind::Id | Kind::Toggle | Kind::Label | Kind::Button | Kind::Expand | Kind::ToggleField | Kind::Custom => Style::Field,
             };
             let xmax = if r.kind == Kind::Toggle { fx0 + cell - 1 } else { ix1 };
             out.push(w(fx0, xmax, &r.value, style));

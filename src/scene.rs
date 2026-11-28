@@ -164,6 +164,8 @@ pub struct Object {
     pub face_sets: Vec<i32>,
     /// `SculptSession::pivot_pos`: the sculpt transform pivot (`sculpt_pivot.rs`).
     pub sculpt_pivot: [f32; 3],
+    /// Float custom properties (`IDProperty` group of the object), in insertion order (`object_tab_custom_props.rs`).
+    pub id_props: Vec<(String, f64)>,
     /// `Mesh::face_sets_color_default` / `face_sets_color_seed` (`SCULPT_OT_face_sets_randomize_colors`).
     pub face_sets_color_default: i32,
     pub face_sets_color_seed: i32,
@@ -407,6 +409,7 @@ impl Scene {
             mask: Vec::new(),
             face_sets: Vec::new(),
             sculpt_pivot: [0.0; 3],
+            id_props: Vec::new(),
             face_sets_color_default: 1,
             face_sets_color_seed: 0,
             vis: Default::default(),
