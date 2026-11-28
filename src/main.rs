@@ -62,6 +62,7 @@ mod graph_handle_type;
 mod graph_transform;
 #[allow(dead_code)]
 mod multires;
+mod multires_evaluate;
 mod multires_mdisps;
 mod multires_reshape_vertcos;
 mod multires_subdivide;
