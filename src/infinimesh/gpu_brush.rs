@@ -4,7 +4,9 @@
 //! Migrated from Infinimesh `src/main.rs`; logic unchanged. Also carries the brush/seam and level-error tests that
 //! were held back from the displacement PR for size.
 
+#[cfg(test)]
 use super::culling::*;
+#[cfg(test)]
 use super::displacement::*;
 use super::patch::*;
 

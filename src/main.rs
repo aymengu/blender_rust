@@ -1127,6 +1127,13 @@ impl ApplicationHandler for App {
                     self.nav_init = None;
                 }
             },
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if self.mesh_filter.is_some() => {
+                if let Some(m) = self.mesh_filter.take() {
+                    self.scene.mesh_filter_cancel(&m);
+                    scene_changed(&mut self.scene, &mut self.taa);
+                }
+                gfx.window.request_redraw();
+            }
             /* `view3d.cursor3d` on Shift + RIGHTMOUSE PRESS; not over the header region. `use_depth` is
              * on by default but there is no geometry to hit yet, so only the view plane fallback of
              * `ED_view3d_cursor3d_position()` is done, and the cursor orientation is not modelled. */
@@ -1198,13 +1205,6 @@ impl ApplicationHandler for App {
             /* `Transform Modal Map`: CONFIRM on LEFTMOUSE press (any modifier) while the cursor drag runs. */
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } if self.mesh_filter.is_some() => {
                 self.mesh_filter = None;
-                gfx.window.request_redraw();
-            }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } if self.mesh_filter.is_some() => {
-                if let Some(m) = self.mesh_filter.take() {
-                    self.scene.mesh_filter_cancel(&m);
-                    scene_changed(&mut self.scene, &mut self.taa);
-                }
                 gfx.window.request_redraw();
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
@@ -2956,7 +2956,7 @@ impl ApplicationHandler for App {
                         if let Some(header) = area::top_header_rect(user, layout.timeline) {
                             let mut row = ui_layout::HeaderRow::new_global(user, header.size_y() + 1);
                             row.place(user.widget_unit * 2);
-                            let mut x_end = header.xmin;
+                            let x_end;
                             for label in ["View", "Marker"] {
                                 let mut rect = row.place(font::label_width(user, label));
                                 rect.translate(header.xmin, header.ymin);
