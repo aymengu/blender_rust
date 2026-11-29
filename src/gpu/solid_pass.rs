@@ -4,7 +4,7 @@
 use super::context::GpuContext;
 use super::solid_mesh::{SolidData, SolidVertex};
 use super::solid_shader::{SolidUniforms, SOURCE};
-use super::target::{buffer_size, padded_bytes_per_row, unpad_rows};
+use super::target::{buffer_size, padded_bytes_per_row, unpad_f32_flipped, unpad_rgba_to_xrgb, unpad_u32};
 use wgpu::util::DeviceExt;
 
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -226,17 +226,21 @@ impl SolidPass {
             *self.targets.borrow_mut() = None;
             return None;
         }
-        let read = |b: &wgpu::Buffer| {
-            let bytes = unpad_rows(&b.slice(..).get_mapped_range(), width, height);
+        let read = |b: &wgpu::Buffer, f: &dyn Fn(&[u8]) -> Vec<u32>| {
+            let out = f(&b.slice(..).get_mapped_range());
             b.unmap();
-            bytes
+            out
         };
-        let (rgba, id_bytes, depth_bytes) = (read(&readback), read(&id_rb), read(&depth_rb));
-        let w = width as usize;
         Some(Frame {
-            pixels: rgba_to_xrgb(&rgba),
-            ids: flip_rows(&id_bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<u32>>(), w),
-            depth: flip_rows(&depth_bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<f32>>(), w),
+            pixels: read(&readback, &|d| unpad_rgba_to_xrgb(d, width, height)),
+            ids: read(&id_rb, &|d| unpad_u32(d, width, height, true)),
+            depth: {
+                let d = depth_rb.slice(..).get_mapped_range();
+                let v = unpad_f32_flipped(&d, width, height);
+                drop(d);
+                depth_rb.unmap();
+                v
+            },
         })
     }
 }
