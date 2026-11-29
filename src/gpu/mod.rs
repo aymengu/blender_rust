@@ -1,6 +1,7 @@
 //! GPU path of Infinimesh Mode (wgpu), ported from the infinimesh repo. Pure layout code first, so it is testable without a GPU.
 
 pub mod context;
+pub mod cull_pass;
 pub mod draw_args;
 pub mod mesh_buffers;
 pub mod timer;
