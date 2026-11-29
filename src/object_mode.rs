@@ -22,6 +22,15 @@ pub fn toggle_edit(current: ObjectMode, active_is_mesh: bool) -> ObjectMode {
     }
 }
 
+/// Mode after Ctrl + Alt + Tab: Infinimesh Mode on an active mesh, back to Object Mode when already in it.
+pub fn toggle_infinimesh(current: ObjectMode, active_is_mesh: bool) -> ObjectMode {
+    match current {
+        ObjectMode::Infinimesh => ObjectMode::Object,
+        _ if active_is_mesh => ObjectMode::Infinimesh,
+        other => other,
+    }
+}
+
 /// Header label of the mode dropdown (`rna_object.cc` mode enum names).
 pub fn label(mode: ObjectMode) -> &'static str {
     match mode {
@@ -106,5 +115,13 @@ mod tests {
         assert_eq!(mode_of(false, true, true), ObjectMode::Sculpt);
         assert_eq!(mode_of(false, false, false), ObjectMode::Object);
         assert_eq!(toggle_edit(ObjectMode::Infinimesh, true), ObjectMode::Edit);
+    }
+
+    #[test]
+    fn infinimesh_toggle_swaps_from_any_mode() {
+        assert_eq!(toggle_infinimesh(ObjectMode::Object, true), ObjectMode::Infinimesh);
+        assert_eq!(toggle_infinimesh(ObjectMode::Sculpt, true), ObjectMode::Infinimesh);
+        assert_eq!(toggle_infinimesh(ObjectMode::Infinimesh, false), ObjectMode::Object);
+        assert_eq!(toggle_infinimesh(ObjectMode::Edit, false), ObjectMode::Edit);
     }
 }

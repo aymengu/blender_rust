@@ -597,6 +597,8 @@ struct App {
     sculpt: Option<sculpt::Session>,
     /// Edit Mode (Tab); only the mode flag exists so far.
     edit_mode: bool,
+    /// Infinimesh Mode (exclusive with Edit and Sculpt Mode).
+    infinimesh_mode: bool,
 }
 
 /// After a change of geometry, visibility or transforms: builds the modifier results and restarts the TAA
@@ -616,10 +618,7 @@ fn set_status_title(window: &Window, text: Option<&str>) {
 }
 
 /// What the 3D viewport header shows.
-/// The mode the header shows: Edit and Sculpt are exclusive (`mode_set`).
-fn mode_of(edit: bool, sculpt: bool) -> object_mode::ObjectMode {
-    if edit { object_mode::ObjectMode::Edit } else if sculpt { object_mode::ObjectMode::Sculpt } else { object_mode::ObjectMode::Object }
-}
+use object_mode::mode_of;
 
 /// The pull-down a header button opens.
 fn header_menu_of(action: view3d_header::Action) -> Option<header_menu::Which> {
@@ -663,7 +662,26 @@ fn set_wire(wire: &mut bool, scene_depth: &mut Vec<f32>, taa: &mut taa::TaaState
     }
 }
 
+/// `object.mode_set`: enters `to`, leaving the others (Edit, Sculpt and Infinimesh Mode are exclusive).
+fn apply_mode(edit: &mut bool, infinimesh: &mut bool, sculpt: &mut Option<sculpt::Session>, scene: &scene::Scene, to: object_mode::ObjectMode) {
+    use object_mode::ObjectMode as M;
+    *edit = to == M::Edit;
+    *infinimesh = to == M::Infinimesh;
+    if to == M::Sculpt {
+        if sculpt.is_none() && active_is_mesh(scene) {
+            *sculpt = Some(sculpt::Session::new());
+        }
+    } else {
+        *sculpt = None;
+    }
+}
+
+fn active_is_mesh(scene: &scene::Scene) -> bool {
+    scene.active_object().is_some_and(|o| o.mesh().is_some())
+}
+
 impl App {
+
     /// A `.blend` dropped on the window replaces the scene; other files and drops during a transform are ignored.
     fn drop_file(&mut self, path: &std::path::Path) {
         if self.xform.is_some() || !blend_drop::is_blend_path(path) {
@@ -675,6 +693,7 @@ impl App {
             /* The modes and popups that refer to the replaced objects end. */
             self.sculpt = None;
             self.edit_mode = false;
+            self.infinimesh_mode = false;
             self.field_edit = None;
             self.mod_edit = None;
             self.mod_menu = None;
@@ -854,7 +873,7 @@ impl ApplicationHandler for App {
                 if let Some(user) = self.user.as_ref() {
                     let hover = area::view3d_header_rect(user, layout.main)
                         .filter(|header| header.isect_pt_v([x, y]))
-                        .and_then(|header| view3d_header::action_at(&view3d_header::layout(user, header, &header_state(self.wire, self.xray, self.overlays_hidden, self.pivot_point, mode_of(self.edit_mode, self.sculpt.is_some()))), [x, y]));
+                        .and_then(|header| view3d_header::action_at(&view3d_header::layout(user, header, &header_state(self.wire, self.xray, self.overlays_hidden, self.pivot_point, mode_of(self.edit_mode, self.sculpt.is_some(), self.infinimesh_mode))), [x, y]));
                     if hover != self.header_hover {
                         self.header_hover = hover;
                         gfx.window.request_redraw();
@@ -870,7 +889,7 @@ impl ApplicationHandler for App {
                         }
                         let items = area::view3d_header_rect(user, layout.main)
                             .filter(|header| header.isect_pt_v([x, y]))
-                            .map(|header| view3d_header::layout(user, header, &header_state(self.wire, self.xray, self.overlays_hidden, self.pivot_point, mode_of(self.edit_mode, self.sculpt.is_some()))));
+                            .map(|header| view3d_header::layout(user, header, &header_state(self.wire, self.xray, self.overlays_hidden, self.pivot_point, mode_of(self.edit_mode, self.sculpt.is_some(), self.infinimesh_mode))));
                         if let Some(items) = items {
                             if let Some(which) = view3d_header::action_at(&items, [x, y]).and_then(header_menu_of) {
                                 let anchor = items.iter().find(|i| header_menu_of(i.action) == Some(which)).map(|i| [i.rect.xmin, i.rect.ymin]);
@@ -1396,7 +1415,7 @@ impl ApplicationHandler for App {
                     (Some(layout), Some(user)) => area::view3d_header_rect(user, layout.main)
                         .filter(|header| header.isect_pt_v(self.cursor))
                         .map(|header| {
-                            let items = view3d_header::layout(user, header, &header_state(self.wire, self.xray, self.overlays_hidden, self.pivot_point, mode_of(self.edit_mode, self.sculpt.is_some())));
+                            let items = view3d_header::layout(user, header, &header_state(self.wire, self.xray, self.overlays_hidden, self.pivot_point, mode_of(self.edit_mode, self.sculpt.is_some(), self.infinimesh_mode)));
                             let action = view3d_header::action_at(&items, self.cursor);
                             let anchor = action.and_then(|a| view3d_header::rect_of(&items, a)).map(|r| [r.xmin, r.ymin]);
                             (action, anchor)
@@ -1438,8 +1457,8 @@ impl ApplicationHandler for App {
                         }
                         /* The mode dropdown toggles Object Mode and Sculpt Mode (it has no menu here). */
                         Some(Action::Mode) => {
-                            toggle_sculpt(&mut self.sculpt, &self.scene);
-                            self.edit_mode &= self.sculpt.is_none();
+                            let to = object_mode::cycle(mode_of(self.edit_mode, self.sculpt.is_some(), self.infinimesh_mode), active_is_mesh(&self.scene));
+                            apply_mode(&mut self.edit_mode, &mut self.infinimesh_mode, &mut self.sculpt, &self.scene, to);
                         }
                         _ => {}
                     }
@@ -2069,19 +2088,22 @@ impl ApplicationHandler for App {
 
                 /* `object.mode_set`: Tab toggles Edit Mode on the active mesh object. */
                 if code == KeyCode::Tab && !ctrl_k && !shift_k && !alt_k && !key_event.repeat {
-                    let cur = if self.edit_mode { object_mode::ObjectMode::Edit } else if self.sculpt.is_some() { object_mode::ObjectMode::Sculpt } else { object_mode::ObjectMode::Object };
-                    let is_mesh = self.scene.active_object().is_some_and(|o| o.mesh().is_some());
-                    self.edit_mode = object_mode::toggle_edit(cur, is_mesh) == object_mode::ObjectMode::Edit;
-                    if self.edit_mode {
-                        self.sculpt = None;
-                    }
+                    let to = object_mode::toggle_edit(mode_of(self.edit_mode, self.sculpt.is_some(), self.infinimesh_mode), active_is_mesh(&self.scene));
+                    apply_mode(&mut self.edit_mode, &mut self.infinimesh_mode, &mut self.sculpt, &self.scene, to);
                     gfx.window.request_redraw();
                     return;
                 }
                 /* `object.mode_set`: Ctrl + Tab toggles Sculpt Mode on the active mesh object. */
                 if code == KeyCode::Tab && ctrl_k && !shift_k && !alt_k && !key_event.repeat {
-                    toggle_sculpt(&mut self.sculpt, &self.scene);
-                    self.edit_mode &= self.sculpt.is_none(); /* Sculpt and Edit Mode are exclusive */
+                    let to = if self.sculpt.is_some() { object_mode::ObjectMode::Object } else if active_is_mesh(&self.scene) { object_mode::ObjectMode::Sculpt } else { mode_of(self.edit_mode, self.sculpt.is_some(), self.infinimesh_mode) };
+                    apply_mode(&mut self.edit_mode, &mut self.infinimesh_mode, &mut self.sculpt, &self.scene, to);
+                    gfx.window.request_redraw();
+                    return;
+                }
+                /* Ctrl + Alt + Tab toggles Infinimesh Mode on the active mesh object. */
+                if code == KeyCode::Tab && ctrl_k && alt_k && !shift_k && !key_event.repeat {
+                    let to = object_mode::toggle_infinimesh(mode_of(self.edit_mode, self.sculpt.is_some(), self.infinimesh_mode), active_is_mesh(&self.scene));
+                    apply_mode(&mut self.edit_mode, &mut self.infinimesh_mode, &mut self.sculpt, &self.scene, to);
                     gfx.window.request_redraw();
                     return;
                 }
@@ -2834,6 +2856,9 @@ impl ApplicationHandler for App {
                 if self.sculpt.is_some() && !self.scene.active_object().is_some_and(|o| o.mesh().is_some()) {
                     self.sculpt = None;
                 }
+                if self.infinimesh_mode && !active_is_mesh(&self.scene) {
+                    self.infinimesh_mode = false;
+                }
                 /* The modifiers that depend on time (Build) follow the current frame. */
                 if self.scene.set_frame(self.frame.unwrap_or(1)) {
                     scene_changed(&mut self.scene, &mut self.taa);
@@ -3181,7 +3206,7 @@ impl ApplicationHandler for App {
                             /* Editor type, mode, menus, transform cluster, overlays, X-ray and shading buttons. The ones
                              * this port models are wired to the same state as their keys (Shift + Z, Alt + Z,
                              * Shift + Alt + Z, Period). */
-                            let items = view3d_header::layout(user, header, &header_state(self.wire, self.xray, self.overlays_hidden, self.pivot_point, mode_of(self.edit_mode, self.sculpt.is_some())));
+                            let items = view3d_header::layout(user, header, &header_state(self.wire, self.xray, self.overlays_hidden, self.pivot_point, mode_of(self.edit_mode, self.sculpt.is_some(), self.infinimesh_mode)));
                             view3d_header::draw(&mut buf, w, h, user, &items, self.header_hover);
                         }
                     }
