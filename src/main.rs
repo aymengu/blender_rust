@@ -133,6 +133,7 @@ mod com_summed_area_table;
 mod com_pad;
 mod prefs_interface;
 mod prefs_nav;
+mod prefs_viewport;
 mod fb_fsmenu;
 mod fb_filelist_filter;
 mod fb_filelist_sort;
