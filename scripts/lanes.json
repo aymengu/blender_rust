@@ -1,0 +1,15 @@
+{
+  "agents": {"claude-a": "ui", "claude-b": "core"},
+  "ui_force": ["src/sculpt_*layout*.rs", "src/sculpt_*menu*.rs", "src/sculpt_header.rs", "src/sculpt_*popover.rs", "src/sculpt_*thumb.rs", "src/sculpt_submenus.rs", "src/sculpt_context_menu.rs"],
+  "core": [
+    "src/mesh*.rs", "src/multires*.rs", "src/pbvh_*.rs", "src/math_*.rs", "src/blend_*.rs", "src/gltf_*.rs", "src/obj_*.rs",
+    "src/geo_*.rs", "src/curve_*.rs", "src/fcurve_eval.rs", "src/normal_cache.rs", "src/kelvinlet.rs", "src/deform_vert.rs",
+    "src/taa.rs", "src/colorspace_lut.rs", "src/eevee_*.rs", "src/workbench.rs", "src/gpu/**", "src/infinimesh/**",
+    "src/sculpt*.rs", "src/overlay_*.rs", "src/transform.rs", "src/transform_*.rs", "src/uvedit_*.rs", "src/shader_node_*.rs",
+    "src/face_set*.rs", "src/material.rs", "src/modifiers.rs", "src/undo_stack.rs", "src/playback.rs", "src/userdef.rs",
+    "src/version.rs", "src/graph_transform.rs", "src/collection.rs", "src/action.rs", "src/edit_bone.rs", "src/armature_select.rs",
+    "src/scene_fps.rs", "src/scene_units.rs", "src/keyframe_select.rs", "src/font.rs", "src/frame_range.rs"
+  ],
+  "hotspot": ["src/main.rs", "src/scene.rs", "src/view3d.rs", "src/scene/ops.rs", "src/lib.rs", "src/**/mod.rs"],
+  "shared": ["Cargo.toml", "Cargo.lock", "scripts/**", ".github/**", "AGENTS.md", "CLAUDE.md", "docs/QUICK.md", "docs/LANES.md", "docs/roadmap.json"]
+}

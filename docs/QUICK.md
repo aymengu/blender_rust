@@ -1,14 +1,12 @@
 # QUICK card: read only this (about 1 minute). Full rules: AGENTS.md, docs/FAILSAFE.md (only if something below is unclear).
 
-> **SOLO MODE (active while `scripts/SOLO_MODE` exists).** Only one agent works on this repo. There is no second reviewer:
-> the `review-gate` check passes by itself, `factory.py` does not require it, you may review/merge your own PRs and the
-> REVIEW and "never review your own PR" rules below do not apply. Instead, before `ready`: run `factory.py diff`, open the
-> cited Blender files yourself and compare, run `factory.py check`. Still never push to main and never merge red CI.
-> Abandoned drafts of agents that no longer exist: take them over (`next` does) or close them. Delete the file to go back to many agents.
+> **PAIR MODE (two agents: `claude-a` = ui lane, `claude-b` = core lane).** Lanes and file ownership: `docs/LANES.md` (enforced by CI job `lane-check`).
+> Edit only your lane; need something from the other lane => `python3 scripts/factory.py request "<title>" --body "<signature + Blender file>"`.
+> The OTHER agent reviews your PR (`review-gate`); never review or merge your own PR. Shared files (Cargo.*, scripts, .github, core docs) only in PRs titled `shared: ...`.
 
 ## Start (any Claude, same prompt)
 ```
-export GH_TOKEN=<token>  AGENT_NAME=claude-<4 random chars>      # unique name, lowercase
+export GH_TOKEN=<token>  AGENT_NAME=claude-a   # or claude-b (see docs/LANES.md)
 git clone https://github.com/aymenguentri1/blender_rust && cd blender_rust && scripts/blender_ref.sh setup
 python3 scripts/factory.py next        # prints exactly ONE action. Do it. Then run `next` again. Repeat forever.
 ```
@@ -16,7 +14,7 @@ python3 scripts/factory.py next        # prints exactly ONE action. Do it. Then 
 claim a new S/M task > plan more tasks when the backlog is empty. You never choose the work yourself.
 
 ## Commands (all in `python3 scripts/factory.py`)
-start N | checkpoint PR --step 2/5 --done .. --next .. | check | ready PR | diff PR | review PR --paths .. / --changes ".." | merge PR | plan-next | new-issues spec.json
+request TITLE --body .. | start N | checkpoint PR --step 2/5 --done .. --next .. | check | ready PR | diff PR | review PR --paths .. / --changes ".." | merge PR | plan-next | new-issues spec.json
 
 ## Iron rules
 1. Port only from real files in aymenguentri1/blender (`scripts/blender_ref.sh find|show|grep`). Not in Blender = do not build it.
