@@ -40,7 +40,32 @@ impl MultiresSculpt {
         let mask = vec![0.0; mesh.verts.len()];
         let shadow = mesh.verts.clone();
         let normals = crate::multires_normals::NormalCache::new(&mesh);
-        Some(MultiresSculpt { eval, sharing, mesh, mask, adj, shadow, undo: None, base_faces: base.faces.len(), normals })
+        let mut ms = MultiresSculpt { eval, sharing, mesh, mask, adj, shadow, undo: None, base_faces: base.faces.len(), normals };
+        ms.read_mask(stack);
+        Some(ms)
+    }
+
+    /// Loads the per-vertex mask from the grid masks of `stack` (`subdiv_ccg.masks`); no grid mask means 0.
+    fn read_mask(&mut self, stack: &LayerStack) {
+        let side = crate::multires_mdisps::SIDE_TOT[self.eval.level()];
+        for v in 0..self.mask.len() {
+            self.mask[v] = self.sharing.of(v).first().map_or(0.0, |&(c, i)| stack.mask_at(c as usize, i as usize % side, i as usize / side));
+        }
+    }
+
+    /// Writes the vertex mask back into the grid masks of every grid point that holds the vertex.
+    fn write_mask(&self, stack: &mut LayerStack) {
+        let side = crate::multires_mdisps::SIDE_TOT[self.eval.level()];
+        for v in 0..self.mask.len() {
+            let Some(&(c, i)) = self.sharing.of(v).first() else { continue };
+            if stack.mask_at(c as usize, i as usize % side, i as usize / side) == self.mask[v] {
+                continue;
+            }
+            stack.ensure_masks();
+            for &(c, i) in self.sharing.of(v) {
+                stack.masks[c as usize].data[i as usize] = self.mask[v];
+            }
+        }
     }
 
     /// The level the session evaluates (the stored top level).
@@ -92,6 +117,7 @@ impl MultiresSculpt {
         self.mesh.verts.clone_from(&self.eval.verts);
         self.shadow.clone_from(&self.eval.verts);
         self.normals = crate::multires_normals::NormalCache::new(&self.mesh);
+        self.read_mask(stack);
     }
 
     /// One dab; the moved vertices go into the active layer. `None` when nothing moved or the active layer cannot
@@ -99,6 +125,7 @@ impl MultiresSculpt {
     #[allow(clippy::too_many_arguments)]
     pub fn dab(&mut self, stack: &mut LayerStack, brush: Brush, center: [f32; 3], radius: f32, strength: f32, invert: bool, symmetry: [bool; 3]) -> Option<Touched> {
         sculpt::dab_masked(&mut self.mesh, &mut self.mask, &self.adj, brush, center, radius, strength, invert, symmetry);
+        self.write_mask(stack);
         let moved: Vec<usize> = (0..self.shadow.len()).filter(|&v| self.mesh.verts[v] != self.shadow[v]).collect();
         let mut faces: Vec<usize> = moved.iter().flat_map(|&v| self.sharing.corners_of(v)).map(|c| self.eval.face_of_corner(c)).collect();
         faces.sort_unstable();
@@ -148,6 +175,27 @@ mod tests {
     }
 
     #[test]
+    fn masked_grid_points_do_not_move_in_a_dab() {
+        let (_, mut s, mut ms) = setup(1);
+        s.ensure_masks();
+        let before = ms.mesh.verts.clone();
+        let near = |v: &[f32; 3]| (v[0] + 0.9).hypot(v[1] + 0.9) < 0.35;
+        let masked: Vec<usize> = (0..before.len()).filter(|&v| near(&before[v]) && before[v][0] < -0.8).collect();
+        assert!(!masked.is_empty());
+        for &v in &masked {
+            for &(c, i) in ms.sharing.of(v) {
+                s.masks[c as usize].data[i as usize] = 1.0;
+            }
+        }
+        ms.resync(&s);
+        ms.dab(&mut s, Brush::Draw, [-0.9, -0.9, 0.0], 0.35, 1.0, false, [false; 3]).expect("unmasked points still move");
+        assert!(masked.iter().all(|&v| ms.mesh.verts[v] == before[v]), "masked points stay");
+        assert!((0..before.len()).any(|v| ms.mesh.verts[v] != before[v]));
+        s.add_level();
+        assert!(s.masks.iter().any(|m| m.data.iter().any(|&x| x == 1.0)), "mask survives add_level");
+    }
+
+    #[test]
     fn normals_follow_a_dab_incrementally() {
         let (_, mut s, mut ms) = setup(1);
         assert_eq!(ms.normals(), &ms.mesh.vertex_normals()[..]);
@@ -160,14 +208,14 @@ mod tests {
         let (base, mut s, ms) = setup(2);
         let mut slot = Some(ms);
         let before = slot.as_ref().unwrap().eval.chunk_count();
-        slot.as_mut().unwrap().mask[0] = 0.5; /* marker that survives only when the session is kept */
+        slot.as_mut().unwrap().begin_stroke(&s); /* marker that survives only when the session is kept */
         assert!(MultiresSculpt::reuse_or_new(&mut slot, &base, &s, 2));
-        assert_eq!(slot.as_ref().unwrap().mask[0], 0.5, "kept");
+        assert!(slot.as_ref().unwrap().undo.is_some(), "kept");
         assert_eq!(slot.as_ref().unwrap().eval.chunk_count(), before);
         s.add_level();
         assert!(MultiresSculpt::reuse_or_new(&mut slot, &base, &s, 2));
         assert_eq!(slot.as_ref().unwrap().level(), 3);
-        assert_eq!(slot.as_ref().unwrap().mask[0], 0.0, "rebuilt");
+        assert!(slot.as_ref().unwrap().undo.is_none(), "rebuilt");
         let mut none = None;
         assert!(!MultiresSculpt::reuse_or_new(&mut none, &base, &LayerStack::new(base.faces.iter().map(|f| f.len()).sum()), 2), "level 0");
     }

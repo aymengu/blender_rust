@@ -69,6 +69,7 @@ mod multires_layers_ui;
 mod multires_ops;
 mod multires_panel;
 mod multires_mdisps;
+mod multires_gridmask;
 mod multires_settings;
 mod multires_stroke;
 mod multires_sculpt;
