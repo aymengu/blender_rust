@@ -52,11 +52,21 @@ struct Targets {
     depth_rb: wgpu::Buffer,
 }
 
+/// Uploaded vertex/index buffers; `key` is the geometry signature they were built from (`None` for one-shot data).
+struct Geom {
+    key: Option<u64>,
+    vbo: Option<wgpu::Buffer>,
+    ibo: Option<wgpu::Buffer>,
+    count: u32,
+}
+
 pub struct SolidPass {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     targets: std::cell::RefCell<Option<Targets>>,
     created: std::cell::Cell<u32>,
+    geom: std::cell::RefCell<Option<Geom>>,
+    uploads: std::cell::Cell<u32>,
 }
 
 impl SolidPass {
@@ -95,12 +105,25 @@ impl SolidPass {
             multiview: None,
             cache: None,
         });
-        SolidPass { pipeline, layout, targets: Default::default(), created: Default::default() }
+        SolidPass { pipeline, layout, targets: Default::default(), created: Default::default(), geom: Default::default(), uploads: Default::default() }
     }
 
     /// How many times the targets were (re)created.
     pub fn targets_created(&self) -> u32 {
         self.created.get()
+    }
+
+    /// How many times geometry was uploaded.
+    pub fn geometry_uploads(&self) -> u32 {
+        self.uploads.get()
+    }
+
+    fn upload(&self, gpu: &GpuContext, data: &SolidData, key: Option<u64>) -> Geom {
+        let d = &gpu.device;
+        self.uploads.set(self.uploads.get() + 1);
+        let vbo = (!data.vertices.is_empty()).then(|| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&data.vertices), usage: wgpu::BufferUsages::VERTEX }));
+        let ibo = (!data.indices.is_empty()).then(|| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&data.indices), usage: wgpu::BufferUsages::INDEX }));
+        Geom { key, vbo, ibo, count: data.indices.len() as u32 }
     }
 
     fn make_targets(&self, gpu: &GpuContext, u: &SolidUniforms, width: u32, height: u32) -> Targets {
@@ -127,6 +150,23 @@ impl SolidPass {
 
     /// `render` with the object ids and the depth.
     pub fn render_frame(&self, gpu: &GpuContext, data: &SolidData, u: &SolidUniforms, width: u32, height: u32, background: [f64; 3]) -> Option<Frame> {
+        self.draw(gpu, &self.upload(gpu, data, None), u, width, height, background)
+    }
+
+    /// `render_frame` that keeps the uploaded buffers while `key` (the geometry signature) is unchanged: `build` only
+    /// runs, and the data is only uploaded, when it differs from the last call (camera-only navigation skips both).
+    pub fn render_cached(&self, gpu: &GpuContext, key: u64, build: impl FnOnce() -> SolidData, u: &SolidUniforms, width: u32, height: u32, background: [f64; 3]) -> Option<Frame> {
+        {
+            let mut g = self.geom.borrow_mut();
+            if g.as_ref().map(|x| x.key) != Some(Some(key)) {
+                *g = Some(self.upload(gpu, &build(), Some(key)));
+            }
+        }
+        let g = self.geom.borrow();
+        self.draw(gpu, g.as_ref()?, u, width, height, background)
+    }
+
+    fn draw(&self, gpu: &GpuContext, g: &Geom, u: &SolidUniforms, width: u32, height: u32, background: [f64; 3]) -> Option<Frame> {
         if width == 0 || height == 0 {
             return None;
         }
@@ -143,8 +183,7 @@ impl SolidPass {
         let slot = self.targets.borrow();
         let t = slot.as_ref()?;
         let (color, ids, zout, cv, dv, iv, zv, bind, readback, id_rb, depth_rb) = (&t.color, &t.ids, &t.zout, &t.cv, &t.dv, &t.iv, &t.zv, &t.bind, &t.readback, &t.id_rb, &t.depth_rb);
-        let vbo = (!data.vertices.is_empty()).then(|| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&data.vertices), usage: wgpu::BufferUsages::VERTEX }));
-        let ibo = (!data.indices.is_empty()).then(|| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&data.indices), usage: wgpu::BufferUsages::INDEX }));
+        let (vbo, ibo) = (&g.vbo, &g.ibo);
         let mut enc = d.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -159,7 +198,7 @@ impl SolidPass {
                 pass.set_bind_group(0, bind, &[]);
                 pass.set_vertex_buffer(0, v.slice(..));
                 pass.set_index_buffer(i.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..data.indices.len() as u32, 0, 0..1);
+                pass.draw_indexed(0..g.count, 0, 0..1);
             }
         }
         let layout = wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(padded_bytes_per_row(width)), rows_per_image: Some(height) };
