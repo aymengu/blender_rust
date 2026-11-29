@@ -610,7 +610,7 @@ fn bin_jobs(jobs: &[Job], band_rows: i32, rh: i32) -> Vec<Vec<u32>> {
 }
 
 /// How many threads the bands are spread over.
-fn default_threads() -> usize {
+pub fn default_threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get()).min(8)
 }
 
