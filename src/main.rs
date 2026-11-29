@@ -2860,6 +2860,11 @@ impl ApplicationHandler for App {
                 if self.infinimesh_mode && !active_is_mesh(&self.scene) {
                     self.infinimesh_mode = false;
                 }
+                /* Infinimesh Mode draws the active mesh as its refined display mesh (`Scene::update_eval`). */
+                if self.scene.infinimesh_view != self.infinimesh_mode {
+                    self.scene.infinimesh_view = self.infinimesh_mode;
+                    self.taa = taa::TaaState::default();
+                }
                 /* The modifiers that depend on time (Build) follow the current frame. */
                 if self.scene.set_frame(self.frame.unwrap_or(1)) {
                     scene_changed(&mut self.scene, &mut self.taa);

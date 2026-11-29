@@ -122,6 +122,9 @@ pub enum Restrict {
     Render,
 }
 
+/// Quads the Infinimesh display mesh refines to (a CPU-rasterised preview, not the GPU tile budget).
+pub const INFINIMESH_QUADS: usize = 4096;
+
 #[derive(Clone, Debug)]
 pub struct Object {
     /// Stable identifier (never reused), written to the object id buffer as `id + 1`.
@@ -171,6 +174,8 @@ pub struct Object {
     pub face_sets_color_seed: i32,
     /// `Object::mat`/`totcol`/`actcol`: indices into `Scene::materials`.
     pub material_slots: crate::material::MaterialSlots,
+    /// Quad budget of the Infinimesh display mesh (0 = off, `infinimesh_mode::display_mesh`); set by `update_eval`.
+    infinimesh_quads: usize,
     eval: Option<Mesh>,
     /// What the cached `eval` was built against besides the object itself (the targets of its Shrinkwrap and Boolean
     /// modifiers and the transforms involved); 0 when the stack has no such dependency.
@@ -271,7 +276,7 @@ impl Object {
 
     /// Does the object draw something other than its base mesh (a modifier or a subdivision level)?
     pub fn has_eval(&self) -> bool {
-        self.subsurf > 0 || !self.modifiers.is_empty() || self.has_hidden_faces()
+        self.subsurf > 0 || !self.modifiers.is_empty() || self.has_hidden_faces() || self.infinimesh_quads > 0
     }
 
     /// Are faces hidden by the sculpt Show/Hide operators (`.hide_poly`)?
@@ -294,7 +299,11 @@ impl Object {
                     _ => m,
                 };
                 let stacked = modifiers::evaluate_flagged(m, &self.modifiers, &self.mod_flags, ctx);
-                Some(if self.subsurf > 0 { stacked.subdivided(self.subsurf) } else { stacked })
+                let shown = if self.subsurf > 0 { stacked.subdivided(self.subsurf) } else { stacked };
+                Some(match self.infinimesh_quads {
+                    0 => shown,
+                    n => crate::infinimesh_mode::display_mesh(&shown, n).unwrap_or(shown),
+                })
             }
             _ => None,
         };
@@ -359,6 +368,8 @@ pub struct Scene {
     select_seed: u32,
     /// `Scene::r.cfra`, the current frame (the Build modifier depends on it); kept out of the undo steps.
     frame: i32,
+    /// Infinimesh Mode is on: the active mesh object is drawn as its Infinimesh display mesh.
+    pub infinimesh_view: bool,
     /// Local View (`VIEW3D_OT_localview`): the ids of the objects this mode hid, `None` outside of it. They are kept
     /// apart from the objects the user hid, so leaving gives back exactly the former.
     local_view: Option<Vec<u32>>,
@@ -375,7 +386,7 @@ impl Default for Scene {
 impl Scene {
     /// The factory startup scene.
     pub fn startup() -> Scene {
-        let mut s = Scene { objects: Vec::new(), active: None, next_id: 0, undo: Vec::new(), redo: Vec::new(), select_seed: 0, frame: 1, local_view: None, materials: vec![crate::material::Material::new("Material")] };
+        let mut s = Scene { objects: Vec::new(), active: None, next_id: 0, undo: Vec::new(), redo: Vec::new(), select_seed: 0, frame: 1, infinimesh_view: false, local_view: None, materials: vec![crate::material::Material::new("Material")] };
         let deg = std::f32::consts::PI / 180.0;
         let camera = s.new_object("Camera", ObjectData::Camera);
         camera.loc = [7.358_891, -6.925_791, 4.958_309];
@@ -422,6 +433,7 @@ impl Scene {
             face_sets_color_seed: 0,
             vis: Default::default(),
             material_slots: Default::default(),
+            infinimesh_quads: 0,
             eval: None,
             eval_sig: 0,
         });
@@ -748,6 +760,11 @@ impl Scene {
     pub fn update_eval(&mut self) {
         self.refresh_parents();
         for i in 0..self.objects.len() {
+            let want = if self.infinimesh_view && self.active == Some(self.objects[i].id) && self.objects[i].mesh().is_some() { INFINIMESH_QUADS } else { 0 };
+            if self.objects[i].infinimesh_quads != want {
+                self.objects[i].infinimesh_quads = want;
+                self.objects[i].eval = None;
+            }
             if !self.objects[i].has_eval() {
                 continue;
             }
@@ -3221,6 +3238,22 @@ mod tests {
         o.scale = [2.0, 1.0, 1.0];
         let n = mat3_mul_v3(&normal_matrix(&o.world_matrix()), [1.0, 1.0, 0.0]);
         assert!(approx(n, [0.5, 1.0, 0.0]), "{n:?}");
+    }
+
+    #[test]
+    fn infinimesh_view_refines_only_the_active_mesh_and_ends_when_off() {
+        let mut s = Scene::startup();
+        s.update_eval();
+        assert_eq!(s.active_object().unwrap().evaluated().unwrap().faces.len(), 6);
+        s.infinimesh_view = true;
+        s.update_eval();
+        let o = s.active_object().unwrap();
+        assert!(o.evaluated().unwrap().faces.len() >= INFINIMESH_QUADS, "{}", o.evaluated().unwrap().faces.len());
+        assert_eq!(o.mesh().unwrap().faces.len(), 6, "the base mesh is untouched");
+        assert!(s.objects.iter().filter(|o| Some(o.id) != s.active).all(|o| o.evaluated().is_none_or(|m| m.faces.len() < INFINIMESH_QUADS)));
+        s.infinimesh_view = false;
+        s.update_eval();
+        assert_eq!(s.active_object().unwrap().evaluated().unwrap().faces.len(), 6);
     }
 
     #[test]
