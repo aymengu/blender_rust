@@ -127,6 +127,7 @@ mod cycles_camera_projection;
 mod particle_distribute;
 mod bli_rand;
 mod gp_simplify;
+mod gp_circle;
 mod gp_corners;
 mod gp_merge_dist;
 mod eevee_sampling_state;
