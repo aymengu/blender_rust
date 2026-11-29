@@ -10,14 +10,19 @@
   review PR --paths a,b | --changes "text"   approve (different agent only) or request changes
   merge PR [--wait 40]         update branch, wait for CI, squash-merge (no tokens spent waiting)
   plan-next                    next unplanned roadmap area + candidate Blender files
+  request TITLE --body ..      hand a task to the other agent's lane (issue, area label of that lane)
   new-issues spec.json         validated, de-duplicated creation of an epic + S/M children
 """
 import argparse, base64, json, os, re, subprocess, sys, time, urllib.request, urllib.error
 REPO = os.environ.get("FACTORY_REPO", "aymenguentri1/blender_rust")
 TOKEN = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
 ROOT0 = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-SOLO = os.path.exists(os.path.join(ROOT0, "scripts", "SOLO_MODE"))   # one agent does everything: no second reviewer needed
-REQUIRED = ["build-test", "blender-ref", "pr-size"] + ([] if SOLO else ["review-gate"])
+SOLO = os.path.exists(os.path.join(ROOT0, "scripts", "SOLO_MODE"))   # legacy: one agent does everything. Absent = two agents with lanes (scripts/lanes.json)
+REQUIRED = ["build-test", "blender-ref", "pr-size", "lane-check"] + ([] if SOLO else ["review-gate"])
+LANES = json.load(open(os.path.join(ROOT0, "scripts", "lanes.json")))
+UI_AREAS = {"area:ui", "area:keymap", "accessibility"}
+def my_lane(name): return LANES["agents"].get(name)
+def lane_of_issue(i): return "ui" if labels(i) & UI_AREAS else "core"
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 REFDIR = os.environ.get("BLENDER_REF_DIR", os.path.join(os.path.dirname(ROOT), "blender"))
 MIN_AVAILABLE = 15
@@ -89,7 +94,7 @@ def cmd_next(a):
     mine = [p for p in prs if author_of(p) == name]
     for p in mine:
         if p["draft"]: continue
-        st = checks(p["head"]["sha"]); bad = [k for k in ("build-test", "blender-ref", "pr-size") if st.get(k) == "failure"]
+        st = checks(p["head"]["sha"]); bad = [k for k in ("build-test", "blender-ref", "pr-size", "lane-check") if st.get(k) == "failure"]
         ch = changes_pending(p)
         if bad or ch: finish(f"FIX #{p['number']}: {'CI red: ' + ','.join(bad) if bad else 'reviewer asked for changes: ' + ch[:300]}. Fix on your own branch and push; reviewers re-check after your push.")
     for p in mine:
@@ -107,7 +112,8 @@ def cmd_next(a):
     issues = [i for i in pages("/issues?state=open&labels=status:stale") if "pull_request" not in i]
     if issues: finish(f"TAKEOVER #{issues[0]['number']} ({issues[0]['title']}): `python3 scripts/factory.py start {issues[0]['number']}` (resumes the abandoned branch).")
     av = [i for i in pages("/issues?state=open&labels=status:available") if "pull_request" not in i and "epic" not in labels(i)]
-    def key(i): return ("## Order" in (i["body"] or ""), 0 if "size:S" in labels(i) else 1, i["number"])
+    lane = my_lane(name)
+    def key(i): return (lane is not None and lane_of_issue(i) != lane, "## Order" in (i["body"] or ""), 0 if "size:S" in labels(i) else 1, i["number"])
     av.sort(key=key)
     if av:
         i = av[0]; order = re.search(r"## Order\n(.*)", i["body"] or "")
@@ -160,6 +166,8 @@ def cmd_checkpoint(a):
     api("POST", f"/issues/{a.pr}/comments", {"body": body}); print("pushed + checkpoint posted")
 
 def cmd_check(a):
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "check_lanes.py")], cwd=ROOT, capture_output=True, text=True, env={**os.environ, "GH_TOKEN": TOKEN})
+    if r.returncode: die(r.stdout.strip() or r.stderr.strip(), 4)
     for cmd in (["cargo", "build", "--all-targets", "-q"], ["cargo", "test", "-q"]):
         try: r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
         except FileNotFoundError: die("cargo not found: install the Rust toolchain (rustup) or rely on CI; do not skip `check` silently", 4)
@@ -212,6 +220,15 @@ def cmd_merge(a):
             last = f"merge returned {c}: {(b or {}).get('message')}"
         if time.time() > end: die(f"timeout waiting ({ms}, {st}) {last}", 6)
         time.sleep(20)
+
+def cmd_request(a):
+    name = me(a); lane = my_lane(name)
+    if lane is None: die("agent not in scripts/lanes.json")
+    other = "core" if lane == "ui" else "ui"; area = "area:ui" if other == "ui" else "area:core"
+    body = (f"{a.body}\n\nRequested by {name} (lane {lane}). Exact signature / behaviour needed: see above. Cite the Blender files in backticks.\n\n"
+            f"## Order\nRequested by {name}: do this first, {name} is blocked on it.\n\n" + TEMPLATE_RULES + "\n")
+    i = api("POST", "/issues", {"title": a.title, "body": body, "labels": [area, "size:S", "status:available"]})
+    print(f"created #{i['number']} for lane {other}; continue with another task in your lane (`factory.py next`)")
 
 # ---------------------------------------------------------------- planning
 def ref_paths():
@@ -272,5 +289,5 @@ if __name__ == "__main__":
     add("checkpoint", cmd_checkpoint, ("pr", {"type": int}), ("--step", {"required": True}), ("--done", {"required": True}), ("--next", {"required": True}), ("--state", {}))
     add("check", cmd_check); add("ready", cmd_ready, ("pr", {"type": int})); add("diff", cmd_diff, ("pr", {"type": int}), ("--max", {"type": int, "default": 800}))
     add("review", cmd_review, ("pr", {"type": int}), ("--paths", {}), ("--changes", {})); add("merge", cmd_merge, ("pr", {"type": int}), ("--wait", {"type": int, "default": 40}))
-    add("plan-next", cmd_plan_next); add("new-issues", cmd_new_issues, ("spec", {}))
+    add("request", cmd_request, ("title", {}), ("--body", {"required": True})); add("plan-next", cmd_plan_next); add("new-issues", cmd_new_issues, ("spec", {}))
     args = p.parse_args(); args.fn(args)
