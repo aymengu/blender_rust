@@ -118,6 +118,7 @@ mod transform_snap;
 mod info_stats;
 mod view3d_snap;
 mod frustum_cull;
+mod bvh_tris;
 mod mesh_batch_cache;
 mod sculpt_automask_popover;
 mod sculpt_dyntopo_layout;
