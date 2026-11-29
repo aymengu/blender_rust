@@ -797,6 +797,12 @@ pub fn draw_scene_culled(buf: &mut [u32], width: usize, height: usize, region: R
     crate::normal_cache::shared().lock().unwrap().retain(&live);
     for o in scene.objects.iter().filter(|o| !o.hidden) {
         let Some(mesh) = o.evaluated() else { continue };
+        /* `View::frustum_culling_planes_calc`: objects whose bounds are outside the view are not binned. */
+        if let Some((lo, hi)) = o.world_bounds() {
+            if !crate::frustum_cull::bbox_in_frustum([lo, hi], &rv3d.persmat) {
+                continue;
+            }
+        }
         target.cur_id = o.id + 1;
         /* The material of the active slot, `BKE_material_default_empty()` (the DNA defaults) without one. */
         let mat = o.material_slots.get(o.material_slots.active).and_then(|i| scene.materials.get(i)).cloned().unwrap_or_else(|| Material::new(""));
@@ -864,6 +870,29 @@ mod tests {
         let (culled, kept) = run(true);
         assert!(kept > 0 && kept * 2 <= all + 2 && kept * 2 + 2 >= all, "all {all} kept {kept}");
         assert_eq!(plain, culled);
+    }
+
+    /* An object far outside the view adds no triangle; the visible one is unchanged. */
+    #[test]
+    fn objects_outside_the_frustum_are_not_binned() {
+        let mut scene = Scene::startup();
+        let (w, h) = (200usize, 100usize);
+        let mut rv3d = RegionView3D::default();
+        rv3d.viewquat = crate::view3d::STARTUP_VIEWQUAT;
+        rv3d.update(&View3D::default(), w as i32, h as i32);
+        let region = Rcti { xmin: 0, xmax: w as i32 - 1, ymin: 0, ymax: h as i32 - 1 };
+        let binned = |scene: &Scene| {
+            BINNED.with(|b| b.set(0));
+            let mut buf = vec![0u32; w * h];
+            draw_scene_culled(&mut buf, w, h, region, &rv3d, false, scene, 1, false);
+            BINNED.with(|b| b.get())
+        };
+        let seen = binned(&scene);
+        assert!(seen > 0);
+        let cube = scene.objects.iter().position(|o| o.evaluated().is_some() && !o.hidden).unwrap();
+        scene.objects[cube].loc = [5000.0, 5000.0, 5000.0];
+        let after = binned(&scene);
+        assert!(after < seen, "seen {seen} after {after}");
     }
 
     /* The id buffer holds `Object::id + 1` at the centre, 0 in a corner, and nothing for hidden objects. */
