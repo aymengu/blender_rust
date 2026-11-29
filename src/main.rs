@@ -71,6 +71,7 @@ mod multires_panel;
 mod multires_mdisps;
 mod multires_gridmask;
 mod shader_node_clamp;
+mod shader_node_brightness;
 mod shader_node_gamma;
 mod multires_settings;
 mod multires_stroke;
