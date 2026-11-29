@@ -32,18 +32,18 @@ pub fn blit(buf: &mut [u32], width: usize, height: usize, region: &Rcti, pixels:
     if pixels.len() < rw * rh || buf.len() < width * height {
         return;
     }
+    let (x0, x1) = (region.xmin.max(0) as usize, ((region.xmin + rw as i32).max(0) as usize).min(width));
+    if x0 >= x1 {
+        return;
+    }
+    let skip = x0 as i32 - region.xmin;
     for gy in 0..rh {
         let by = region.ymin + (rh - 1 - gy) as i32;
         if by < 0 || by as usize >= height {
             continue;
         }
-        let row = (height - 1 - by as usize) * width;
-        for gx in 0..rw {
-            let bx = region.xmin + gx as i32;
-            if bx >= 0 && (bx as usize) < width {
-                buf[row + bx as usize] = pixels[gy * rw + gx];
-            }
-        }
+        let (row, src) = ((height - 1 - by as usize) * width, gy * rw + skip as usize);
+        buf[row + x0..row + x1].copy_from_slice(&pixels[src..src + (x1 - x0)]);
     }
 }
 

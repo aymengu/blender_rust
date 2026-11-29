@@ -4,7 +4,7 @@
 use super::context::GpuContext;
 use super::solid_mesh::{SolidData, SolidVertex};
 use super::solid_shader::{SolidUniforms, SOURCE};
-use super::target::{buffer_size, padded_bytes_per_row, unpad_rows};
+use super::target::{buffer_size, padded_bytes_per_row};
 use wgpu::util::DeviceExt;
 
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -33,6 +33,21 @@ pub fn flip_rows<T: Copy>(v: &[T], width: usize) -> Vec<T> {
 /// RGBA bytes to softbuffer pixels (`0x00RRGGBB`).
 pub fn rgba_to_xrgb(rgba: &[u8]) -> Vec<u32> {
     rgba.chunks_exact(4).map(|p| (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32).collect()
+}
+
+/// `unpad_rows` + per-pixel conversion (+ optional row flip) in one pass without intermediate vectors: the same result
+/// as `rgba_to_xrgb(&unpad_rows(..))` (`flip` false) or `flip_rows(&convert(unpad_rows(..)), width)` (`flip` true).
+pub fn read_pixels<T>(padded: &[u8], width: u32, height: u32, flip: bool, f: impl Fn([u8; 4]) -> T) -> Vec<T> {
+    let (w, h, stride) = (width as usize, height as usize, padded_bytes_per_row(width) as usize);
+    if w == 0 || h == 0 || padded.len() < stride * (h - 1) + w * 4 {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let sy = if flip { h - 1 - y } else { y };
+        out.extend(padded[sy * stride..sy * stride + w * 4].chunks_exact(4).map(|c| f([c[0], c[1], c[2], c[3]])));
+    }
+    out
 }
 
 /// Targets, readback buffers, uniform buffer and bind group for one size (`gpu_texture_pool.cc` role).
@@ -226,18 +241,13 @@ impl SolidPass {
             *self.targets.borrow_mut() = None;
             return None;
         }
-        let read = |b: &wgpu::Buffer| {
-            let bytes = unpad_rows(&b.slice(..).get_mapped_range(), width, height);
-            b.unmap();
-            bytes
-        };
-        let (rgba, id_bytes, depth_bytes) = (read(&readback), read(&id_rb), read(&depth_rb));
-        let w = width as usize;
-        Some(Frame {
-            pixels: rgba_to_xrgb(&rgba),
-            ids: flip_rows(&id_bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<u32>>(), w),
-            depth: flip_rows(&depth_bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<f32>>(), w),
-        })
+        let pixels = read_pixels(&readback.slice(..).get_mapped_range(), width, height, false, |p| (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32);
+        let ids = read_pixels(&id_rb.slice(..).get_mapped_range(), width, height, true, u32::from_le_bytes);
+        let depth = read_pixels(&depth_rb.slice(..).get_mapped_range(), width, height, true, f32::from_le_bytes);
+        readback.unmap();
+        id_rb.unmap();
+        depth_rb.unmap();
+        Some(Frame { pixels, ids, depth })
     }
 }
 
@@ -258,6 +268,24 @@ mod tests {
     fn rgba_converts_to_xrgb() {
         assert_eq!(rgba_to_xrgb(&[1, 2, 3, 255, 255, 0, 0, 0]), vec![0x010203, 0xFF0000]);
         assert!(rgba_to_xrgb(&[1, 2, 3]).is_empty());
+    }
+
+    #[test]
+    fn fused_readback_equals_the_old_chain() {
+        let (w, h) = (3u32, 2u32);
+        let stride = padded_bytes_per_row(w) as usize;
+        let mut padded = vec![0u8; stride * h as usize];
+        for y in 0..h as usize {
+            for i in 0..(w as usize * 4) {
+                padded[y * stride + i] = (y * 50 + i) as u8;
+            }
+        }
+        let tight: Vec<u8> = (0..h as usize).flat_map(|y| padded[y * stride..y * stride + w as usize * 4].iter().copied()).collect();
+        assert_eq!(read_pixels(&padded, w, h, false, |p| (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32), rgba_to_xrgb(&tight));
+        let words: Vec<u32> = tight.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        assert_eq!(read_pixels(&padded, w, h, true, u32::from_le_bytes), flip_rows(&words, w as usize));
+        assert!(read_pixels(&padded, 0, h, true, u32::from_le_bytes).is_empty());
+        assert!(read_pixels(&padded[..4], w, h, false, u32::from_le_bytes).is_empty());
     }
 
     #[test]
