@@ -87,7 +87,7 @@ mod tests {
         let mut m = [0; 3];
         assert_eq!(curve_merge_by_distance(&d, &sel, 0.5, &mut m), 0);
         assert_eq!(m, [0, 1, 2]);
-        assert_eq!(curve_merge_by_distance(&d, &sel, 1.0, &mut m), 2);
+        assert_eq!(curve_merge_by_distance(&d, &sel, 1.0, &mut m), 1);
         assert_eq!(m, [0, 0, 2]);
     }
 
