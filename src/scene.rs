@@ -797,7 +797,7 @@ impl Scene {
     /// signature of everything that context depends on, so that moving a target rebuilds the object.
     fn eval_ctx(&self, i: usize) -> (modifiers::EvalCtx, u64) {
         use std::hash::{Hash, Hasher};
-        let mut ctx = modifiers::EvalCtx { frame: self.frame as f32, ..Default::default() };
+        let mut ctx = modifiers::EvalCtx { frame: self.frame as f32, skip_subsurf: self.objects[i].infinimesh_quads > 0, ..Default::default() };
         let owner = &self.objects[i];
         let timed = owner.modifiers.iter().any(|m| matches!(m, Modifier::Build { .. }));
         let targets: Vec<u32> = owner

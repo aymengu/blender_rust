@@ -86,12 +86,14 @@ pub struct EvalCtx {
     pub targets: std::collections::HashMap<u32, Mesh>,
     /// `Scene::r.cfra`, for the modifiers that depend on time (Build).
     pub frame: f32,
+    /// Infinimesh Mode refines the display itself: Subdivision Surface modifiers pass the mesh through.
+    pub skip_subsurf: bool,
 }
 
 impl Default for EvalCtx {
     /// No targets, at the startup frame 1.
     fn default() -> EvalCtx {
-        EvalCtx { targets: Default::default(), frame: 1.0 }
+        EvalCtx { targets: Default::default(), frame: 1.0, skip_subsurf: false }
     }
 }
 
@@ -494,7 +496,7 @@ impl Modifier {
             Modifier::Triangulate => mesh.triangulated(),
             Modifier::Cast { shape, factor, radius } => mesh.casted(*shape, *factor, *radius),
             Modifier::Decimate { ratio } => mesh.decimated(*ratio),
-            Modifier::Subsurf { levels } => mesh.subdivided(*levels),
+            Modifier::Subsurf { levels } => if ctx.skip_subsurf { mesh.clone() } else { mesh.subdivided(*levels) },
             Modifier::Multires(m) => m.apply(mesh),
             Modifier::EdgeSplit { angle } => mesh.edge_split(*angle),
             Modifier::Wireframe { thickness } => mesh.wireframed(*thickness),
@@ -568,6 +570,16 @@ pub fn resync_flags(before: &[Modifier], after: &[Modifier], flags: &mut Vec<Mod
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subsurf_modifiers_pass_through_when_infinimesh_skips_them() {
+        let cube = Mesh::cube(2.0);
+        let stack = [Modifier::Subsurf { levels: 6 }, Modifier::Triangulate];
+        let skip = EvalCtx { skip_subsurf: true, ..Default::default() };
+        let r = evaluate_flagged(&cube, &stack, &[], &skip);
+        assert_eq!(r.faces.len(), 12, "6 quads triangulated, no subdivision");
+        assert_eq!(evaluate_flagged(&cube, &stack[..1], &[], &EvalCtx::default()).faces.len(), 6 * 4096);
+    }
 
     #[test]
     fn multires_in_the_stack_shows_the_viewport_level() {
