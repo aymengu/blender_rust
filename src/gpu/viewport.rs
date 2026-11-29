@@ -47,6 +47,11 @@ pub fn blit(buf: &mut [u32], width: usize, height: usize, region: &Rcti, pixels:
     }
 }
 
+/// Whether the GPU path draws: `BLENDER_RS_CPU=1` forces the CPU path, otherwise the GPU draws when one exists.
+pub fn use_gpu(env_cpu: Option<&str>, has_gpu: bool) -> bool {
+    has_gpu && env_cpu != Some("1")
+}
+
 impl GpuViewport {
     /// `None` without a usable GPU.
     pub fn new() -> Option<GpuViewport> {
@@ -81,6 +86,15 @@ mod tests {
         let m = view_proj(&p);
         assert_eq!((m[2][2], m[3][2], m[2][3]), (0.5 * (-1.0 + -1.0), 0.5 * (-0.2 + 0.0), -1.0));
         assert_eq!(m[0], p[0], "other rows untouched");
+    }
+
+    #[test]
+    fn use_gpu_truth_table() {
+        assert!(use_gpu(None, true));
+        assert!(use_gpu(Some("0"), true));
+        assert!(!use_gpu(Some("1"), true));
+        assert!(!use_gpu(None, false));
+        assert!(!use_gpu(Some("1"), false));
     }
 
     #[test]
