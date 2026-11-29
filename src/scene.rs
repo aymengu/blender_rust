@@ -299,7 +299,8 @@ impl Object {
                     _ => m,
                 };
                 let stacked = modifiers::evaluate_flagged(m, &self.modifiers, &self.mod_flags, ctx);
-                let shown = if self.subsurf > 0 { stacked.subdivided(self.subsurf) } else { stacked };
+                /* Infinimesh refines the display itself; subdividing on the CPU first costs millions of faces for nothing. */
+                let shown = if self.subsurf > 0 && self.infinimesh_quads == 0 { stacked.subdivided(self.subsurf) } else { stacked };
                 Some(match self.infinimesh_quads {
                     0 => shown,
                     n => crate::infinimesh_mode::display_mesh(&shown, n).unwrap_or(shown),
@@ -3296,6 +3297,20 @@ mod tests {
             s.govern_infinimesh(0.01);
         }
         assert_eq!(s.infinimesh_gov, 4096, "never above the budget");
+    }
+
+    #[test]
+    fn infinimesh_replaces_the_cpu_subdivision_surface_level() {
+        let mut s = Scene::startup();
+        s.set_subsurf(6);
+        s.infinimesh_view = true;
+        s.infinimesh_budget = 1024;
+        s.update_eval();
+        assert_eq!(s.active_object().unwrap().evaluated().unwrap().faces.len(), 1536, "budget refinement, not 6 * 4^6");
+        s.infinimesh_view = false;
+        s.set_subsurf(2);
+        s.update_eval();
+        assert_eq!(s.active_object().unwrap().evaluated().unwrap().faces.len(), 96, "unchanged outside Infinimesh");
     }
 
     #[test]
