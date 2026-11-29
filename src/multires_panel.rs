@@ -193,10 +193,13 @@ pub fn layers_widgets(m: &MultiresModifier, collapsed: bool, x0: i32, x1: i32, y
 /// subpanel `k` (Subdivision, Shape, Generate, Advanced, Layers). Header clicks become `Action::ToggleSubpanel`.
 pub type Part = (i32, i32, String, Style, Option<crate::modifier_panel::Action>, bool);
 
-pub fn rows(m: &MultiresModifier, i: usize, open: [bool; 5], x0: i32, x1: i32, unit: i32) -> Vec<Vec<Part>> {
+/// `sculpt_mode` / `edit_mode` are the object's mode (`OB_MODE_SCULPT`, `OB_MODE_EDIT`): they set the enabled state of
+/// Sculpt Base Mesh and of the operator buttons, and the sculpt mode the clicks run in.
+#[allow(clippy::too_many_arguments)]
+pub fn rows(m: &MultiresModifier, i: usize, open: [bool; 5], sculpt_mode: bool, edit_mode: bool, x0: i32, x1: i32, unit: i32) -> Vec<Vec<Part>> {
     use crate::modifier_panel::Action as P;
     let collapsed = [false, !open[0], !open[1], !open[2], !open[3]];
-    let mut ws = widgets(m, false, false, false, collapsed, x0, x1, 0, unit, 0);
+    let mut ws = widgets(m, sculpt_mode, edit_mode, false, collapsed, x0, x1, 0, unit, 0);
     let y = ws.iter().map(|w| w.rect.ymax + 1).max().unwrap_or(0);
     ws.extend(layers_widgets(m, !open[4], x0, x1, y, unit, 0).0);
     let mut ys: Vec<i32> = ws.iter().map(|w| w.rect.ymin).collect();
@@ -210,7 +213,7 @@ pub fn rows(m: &MultiresModifier, i: usize, open: [bool; 5], x0: i32, x1: i32, u
                     let action = w.action.filter(|_| w.enabled).map(|a| match a {
                         Action::ToggleSection(si) => P::ToggleSubpanel(i, si - 1),
                         Action::ToggleLayers => P::ToggleSubpanel(i, 4),
-                        a => P::Multires(i, a),
+                        a => P::Multires(i, a, sculpt_mode),
                     });
                     (w.rect.xmin, w.rect.xmax, w.label.clone(), w.style, action, w.label.chars().count() <= 1)
                 })

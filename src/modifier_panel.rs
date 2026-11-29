@@ -60,7 +60,7 @@ pub enum Action {
     /// The target picker of a Shrinkwrap or Boolean: the next other mesh object, then none.
     CycleTarget(usize),
     /// A widget of the Multires body (`multires_panel`): the modifier and what was clicked.
-    Multires(usize, crate::multires_panel::Action),
+    Multires(usize, crate::multires_panel::Action, bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -168,11 +168,19 @@ pub struct PanelState {
     pub add_open: bool,
     /// The value field being typed into: the modifier and its text.
     pub editing: Option<(usize, String)>,
+    /// The object mode the panels are drawn in (`OB_MODE_SCULPT` / `OB_MODE_EDIT`), for the Multires enabled states.
+    pub sculpt_mode: bool,
+    pub edit_mode: bool,
 }
 
 impl PanelState {
     pub fn with_edit(mut self, edit: Option<&ValueEdit>) -> PanelState {
         self.editing = edit.map(|e| (e.index, e.text.clone()));
+        self
+    }
+
+    pub fn with_mode(mut self, sculpt_mode: bool, edit_mode: bool) -> PanelState {
+        (self.sculpt_mode, self.edit_mode) = (sculpt_mode, edit_mode);
         self
     }
 
@@ -214,6 +222,8 @@ impl PanelState {
                 active: o.active_modifier.min(o.modifiers.len().saturating_sub(1)),
                 add_open,
                 editing: None,
+                sculpt_mode: false,
+                edit_mode: false,
             },
         }
     }
@@ -405,7 +415,7 @@ pub fn widgets(user: &UserDef, window: Rcti, st: &PanelState) -> Vec<Widget> {
                 Body::Array(v) => crate::array_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
                 Body::Solidify(v) => crate::solidify_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
                 Body::Bevel(v) => crate::bevel_panel::rows(v, i, x0, x1, unit, (&text, field_style == Style::Editing)),
-                Body::Multires(b) => crate::multires_panel::rows(&b.0, i, b.1, x0, x1, unit),
+                Body::Multires(b) => crate::multires_panel::rows(&b.0, i, b.1, st.sculpt_mode, st.edit_mode, x0, x1, unit),
             };
             for parts in parts_list {
                 if parts.is_empty() {
@@ -684,7 +694,7 @@ pub fn apply(scene: &mut Scene, add_open: &mut bool, action: Action) -> bool {
         Action::Decrease(i) => scene.panel_adjust_modifier(i, -1),
         Action::Increase(i) => scene.panel_adjust_modifier(i, 1),
         Action::CycleTarget(i) => scene.panel_cycle_target(i),
-        Action::Multires(i, a) => scene.panel_multires(i, a, false),
+        Action::Multires(i, a, sculpt) => scene.panel_multires(i, a, sculpt),
     }
 }
 
@@ -730,6 +740,7 @@ mod tests {
             active: 1,
             add_open: false,
             editing: None,
+            ..Default::default()
         };
         let ws = widgets(&user, window(), &st);
         /* add, then 2 x (frame + 9 header + 3 value) widgets */
@@ -1254,12 +1265,12 @@ mod tests {
         assert!(ws.iter().any(|w| w.label == "Layers" && w.style == Style::Title), "Layers header");
         let i = s.objects[s.index_of(s.active.unwrap()).unwrap()].modifiers.len() - 1;
         /* The Layers subpanel is registered closed: its header opens it, then the add button shows. */
-        assert!(ws.iter().all(|w| w.action != Some(Action::Multires(i, M::Layer(L::Add)))));
+        assert!(ws.iter().all(|w| w.action != Some(Action::Multires(i, M::Layer(L::Add), false))));
         let hdr = ws.iter().find(|w| w.label == "Layers").unwrap().action.unwrap();
         assert_eq!(hdr, Action::ToggleSubpanel(i, 4));
         apply(&mut s, &mut false, hdr);
         let ws = widgets(&user, window(), &PanelState::of(&s, false));
-        let add = ws.iter().find(|w| w.action == Some(Action::Multires(i, M::Layer(L::Add)))).expect("add button");
+        let add = ws.iter().find(|w| w.action == Some(Action::Multires(i, M::Layer(L::Add), false))).expect("add button");
         assert_eq!(add.label, "+");
         apply(&mut s, &mut false, add.action.unwrap());
         let n = match &s.objects[s.index_of(s.active.unwrap()).unwrap()].modifiers[i] {
@@ -1267,5 +1278,31 @@ mod tests {
             _ => 0,
         };
         assert_eq!(n, 2);
+    }
+
+    #[test]
+    fn multires_widgets_follow_the_object_mode_and_subdivide_raises_totlvl() {
+        use crate::multires_settings::{Action as Op, SubdivideMode};
+        let mut s = Scene::startup();
+        s.active = s.objects.iter().find(|o| o.mesh().is_some()).map(|o| o.id);
+        assert!(s.panel_add_modifier(Modifier::multires(0)));
+        let i = s.active_object().unwrap().modifiers.len() - 1;
+        let user = UserDef::from_window_scale(1.0);
+        let ws = |s: &Scene, sculpt: bool, edit: bool| widgets(&user, window(), &PanelState::of(s, false).with_mode(sculpt, edit));
+        let act = |ws: &[Widget], label: &str| ws.iter().find(|w| w.label == label).unwrap_or_else(|| panic!("{label}")).action;
+        let sub = Op::Subdivide(SubdivideMode::CatmullClark);
+        /* `subdivisions_panel_draw`: `enabled_set(mode != OB_MODE_EDIT)`; Sculpt Base Mesh is locked outside sculpt mode. */
+        assert_eq!(act(&ws(&s, false, true), "Subdivide"), None);
+        assert_eq!(act(&ws(&s, false, false), "Sculpt Base Mesh"), None);
+        assert_eq!(act(&ws(&s, true, false), "Sculpt Base Mesh"), Some(Action::Multires(i, crate::multires_panel::Action::Toggle(crate::multires_panel::Flag::SculptBaseMesh), true)));
+        let w = ws(&s, true, false);
+        let click = action_at(&w, w.iter().find(|w| w.label == "Subdivide").map(|w| [w.rect.xmin + 2, w.rect.ymin + 2]).unwrap()).unwrap();
+        assert_eq!(click, Action::Multires(i, crate::multires_panel::Action::Run(sub), true));
+        assert!(apply(&mut s, &mut false, click));
+        let lvl = match &s.active_object().unwrap().modifiers[i] {
+            Modifier::Multires(m) => (m.settings.levels.totlvl, m.settings.levels.sculptlvl),
+            _ => (-1, -1),
+        };
+        assert_eq!(lvl, (1, 1));
     }
 }
