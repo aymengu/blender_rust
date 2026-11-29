@@ -154,6 +154,44 @@ pub fn sample_uniform_sphere(rand: V2) -> V3 {
     [xy[0], xy[1], z]
 }
 
+/// `regular_polygon_sample`: point in the unit regular polygon with `corners` corners, turned by `rotation`.
+pub fn regular_polygon_sample(corners: f32, rotation: f32, rand: V2) -> V2 {
+    let mut u = rand[0];
+    let mut v = rand[1];
+    /* sample corner number and reuse u */
+    let corner = (u * corners).floor();
+    u = u * corners - corner;
+    /* uniform sampled triangle weights */
+    u = u.sqrt();
+    v *= u;
+    u = 1.0 - u;
+    /* point in triangle */
+    let angle = PI / corners;
+    let p = [(u + v) * angle.cos(), (u - v) * angle.sin()];
+    /* rotate */
+    let rotation = rotation + corner * 2.0 * angle;
+    let (cr, sr) = (rotation.cos(), rotation.sin());
+    [cr * p[0] - sr * p[1], sr * p[0] + cr * p[1]]
+}
+
+/// `sample_geometric_distribution`: `(x, pmf)` for `p(x) = r (1 - r)^x`, truncated at `cut_off` (`i32::MAX` for none).
+pub fn sample_geometric_distribution(rand: f32, r: f32, cut_off: i32) -> (i32, f32) {
+    let n = ((rand.ln() / (1.0 - r).ln()).floor() as i32).min(cut_off);
+    let pmf = if n == cut_off { (1.0 - r).powf(n as f32) } else { r * (1.0 - r).powf(n as f32) };
+    (n, pmf)
+}
+
+/// `sample_exponential_distribution`: `p(x) = lambda exp(-lambda x)`.
+pub fn sample_exponential_distribution(rand: f32, lambda: f32) -> f32 {
+    -(1.0 - rand).ln() / lambda
+}
+
+/// Bounded `sample_exponential_distribution` over `t = (min, max)`; the sample lies in `[min, max]`.
+pub fn sample_exponential_distribution_bounded(rand: f32, lambda: f32, t: (f32, f32)) -> f32 {
+    let attenuation = 1.0 - (lambda * (t.0 - t.1)).exp();
+    (t.0 - (1.0 - rand * attenuation).ln() / lambda).clamp(t.0, t.1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +297,56 @@ mod tests {
         assert!(near(one_minus_cos(0.01), 0.5e-4, 1e-9));
         assert!(near(one_minus_cos(1.0), 1.0 - 1.0_f32.cos(), 1e-6));
         assert!(near(sin_from_cos(0.6), 0.8, 1e-6));
+    }
+
+    #[test]
+    fn polygon_samples_lie_inside_the_polygon() {
+        for corners in [3.0_f32, 4.0, 5.0, 8.0] {
+            let a = PI / corners;
+            for rotation in [0.0_f32, 0.7] {
+                for r in grid(30) {
+                    let p = regular_polygon_sample(corners, rotation, r);
+                    for k in 0..corners as i32 {
+                        let t = rotation + 2.0 * a * k as f32;
+                        assert!(p[0] * t.cos() + p[1] * t.sin() <= a.cos() + 1e-4);
+                    }
+                }
+            }
+        }
+        // rand (0, 0) hits the shared vertex at radius 1
+        let p = regular_polygon_sample(4.0, 0.0, [0.0, 0.0]);
+        assert!(near((p[0] * p[0] + p[1] * p[1]).sqrt(), 1.0, 1e-5));
+    }
+
+    #[test]
+    fn geometric_distribution_matches_the_closed_form() {
+        assert_eq!(sample_geometric_distribution(0.5, 0.5, i32::MAX), (1, 0.25));
+        assert_eq!(sample_geometric_distribution(0.9, 0.5, i32::MAX), (0, 0.5));
+        let (n, pmf) = sample_geometric_distribution(0.01, 0.5, 3);
+        assert_eq!(n, 3);
+        assert!(near(pmf, 0.125, 1e-6));
+    }
+
+    #[test]
+    fn exponential_distribution_is_monotonic_from_zero() {
+        assert!(near(sample_exponential_distribution(0.0, 2.0), 0.0, 1e-7));
+        assert!(near(sample_exponential_distribution(0.5, 2.0), std::f32::consts::LN_2 / 2.0, 1e-6));
+        let mut last = -1.0;
+        for i in 0..10 {
+            let x = sample_exponential_distribution(i as f32 / 10.0, 1.5);
+            assert!(x > last);
+            last = x;
+        }
+    }
+
+    #[test]
+    fn bounded_exponential_stays_in_the_interval() {
+        let t = (0.5, 3.0);
+        assert!(near(sample_exponential_distribution_bounded(0.0, 1.0, t), 0.5, 1e-6));
+        assert!(near(sample_exponential_distribution_bounded(1.0, 1.0, t), 3.0, 1e-5));
+        for i in 0..=20 {
+            let x = sample_exponential_distribution_bounded(i as f32 / 20.0, 1.0, t);
+            assert!((0.5..=3.0).contains(&x));
+        }
     }
 }
