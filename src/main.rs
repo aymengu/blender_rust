@@ -605,6 +605,8 @@ struct App {
     /// The Auto-Masking settings of the sculpt brush and its open popover (top left, window pixels).
     automask: sculpt_automask_settings::AutomaskSettings,
     automask_menu: Option<[i32; 2]>,
+    /// Open Shading popover Options (`VIEW3D_PT_shading_options`), anchored under the shading arrow.
+    shading_menu: Option<[i32; 2]>,
     automask_drag: Option<&'static str>,
     /// The Add Modifier list of the properties editor is open.
     mod_add_open: bool,
@@ -1395,8 +1397,21 @@ impl ApplicationHandler for App {
                     gfx.window.request_redraw();
                     return;
                 }
-                if let Some(pos) = self.automask_menu {
+                if let Some(pos) = self.shading_menu {
                     if let Some(user) = self.user.as_ref() {
+                        let size = gfx.window.inner_size();
+                        let mut o = shading_options_popover::ShadingOptions { backface_culling: self.backface_culling, xray: self.xray, xray_wireframe: false };
+                        let menu = shading_options_popover::layout(user, self.wire, &o, pos, size.width as i32, size.height as i32);
+                        if shading_options_popover::press(&menu, self.cursor, &mut o) == shading_options_popover::Press::Outside {
+                            self.shading_menu = None;
+                        }
+                        self.backface_culling = o.backface_culling;
+                        self.xray = o.xray;
+                    }
+                    gfx.window.request_redraw();
+                    return;
+                }
+                if let Some(pos) = self.automask_menu {                    if let Some(user) = self.user.as_ref() {
                         let size = gfx.window.inner_size();
                         let menu = sculpt_automask_popover::layout(user, &self.automask, true, pos, size.width as i32, size.height as i32);
                         match sculpt_automask_popover::press(&menu, self.cursor, &mut self.automask) {
@@ -1488,6 +1503,7 @@ impl ApplicationHandler for App {
                     match action {
                         Some(Action::ShadeWire) => set_wire(&mut self.wire, &mut self.scene_depth, &mut self.taa, true),
                         Some(Action::ShadeSolid) => set_wire(&mut self.wire, &mut self.scene_depth, &mut self.taa, false),
+                        Some(Action::ShadeOptions) => self.shading_menu = anchor,
                         /* `view3d.toggle_xray` (Alt + Z); not modelled in wire shading. */
                         Some(Action::Xray) if !self.wire => self.xray = !self.xray,
                         /* `show_overlays` (Shift + Alt + Z). */
@@ -2080,9 +2096,10 @@ impl ApplicationHandler for App {
                 }
 
                 /* An open popup menu takes the keyboard: ESC closes it, other keys do nothing. */
-                if self.header_menu.is_some() || self.add_menu.is_some() || self.brush_menu.is_some() || self.mod_menu.is_some() || self.add_mod_menu.is_some() || self.automask_menu.is_some() {
+                if self.header_menu.is_some() || self.add_menu.is_some() || self.brush_menu.is_some() || self.mod_menu.is_some() || self.add_mod_menu.is_some() || (self.automask_menu.is_some() || self.shading_menu.is_some()) {
                     if code == KeyCode::Escape {
                         self.automask_menu = None;
+                        self.shading_menu = None;
                         self.header_menu = None;
                         self.add_menu = None;
                         self.brush_menu = None;
@@ -2908,7 +2925,7 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => {
                 let frame_start = std::time::Instant::now();
                 /* Widgets under an open popup do not light up. */
-                let popup = self.automask_menu.is_some() || self.header_menu.is_some() || self.add_menu.is_some() || self.mod_menu.is_some() || self.brush_menu.is_some() || self.add_mod_menu.is_some() || self.rename.is_some();
+                let popup = (self.automask_menu.is_some() || self.shading_menu.is_some()) || self.header_menu.is_some() || self.add_menu.is_some() || self.mod_menu.is_some() || self.brush_menu.is_some() || self.add_mod_menu.is_some() || self.rename.is_some();
                 hover::begin_frame((!popup).then_some(self.cursor));
                 /* Sculpt Mode ends with the mesh object it works on. */
                 if self.sculpt.is_some() && !self.scene.active_object().is_some_and(|o| o.mesh().is_some()) {
@@ -2933,7 +2950,7 @@ impl ApplicationHandler for App {
                 };
                 gfx.surface.resize(w, h).expect("resize surface");
                 let mut buf = gfx.surface.buffer_mut().expect("surface buffer");
-                let menus = self.automask_menu.is_some() || self.header_menu.is_some() || self.add_menu.is_some() || self.mod_menu.is_some() || self.brush_menu.is_some() || self.add_mod_menu.is_some() || self.rename.is_some();
+                let menus = (self.automask_menu.is_some() || self.shading_menu.is_some()) || self.header_menu.is_some() || self.add_menu.is_some() || self.mod_menu.is_some() || self.brush_menu.is_some() || self.add_mod_menu.is_some() || self.rename.is_some();
                 /* Only the splash GIF moved on: restore the last finished frame and repaint just the popup. */
                 if let (false, false, false, Some(user), Some(_)) = (self.full_dirty, self.splash_closed, menus, self.user.as_ref(), self.layout.as_ref()) {
                     if self.splash_snapshot.len() == buf.len() {
@@ -3315,6 +3332,11 @@ impl ApplicationHandler for App {
                     if let (Some((i, pos)), Some(user)) = (self.mod_menu, self.user.as_ref()) {
                         let menu = modifier_menu::layout(user, &self.scene, i, pos, w as i32, h as i32);
                         modifier_menu::draw(&mut buf, w, h, user, &menu, self.cursor);
+                    }
+                    if let (Some(pos), Some(user)) = (self.shading_menu, self.user.as_ref()) {
+                        let o = shading_options_popover::ShadingOptions { backface_culling: self.backface_culling, xray: self.xray, xray_wireframe: false };
+                        let menu = shading_options_popover::layout(user, self.wire, &o, pos, w as i32, h as i32);
+                        shading_options_popover::draw(&mut buf, w, h, user, &menu);
                     }
                     if let (Some(pos), Some(user)) = (self.automask_menu, self.user.as_ref()) {
                         let menu = sculpt_automask_popover::layout(user, &self.automask, true, pos, w as i32, h as i32);
