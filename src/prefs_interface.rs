@@ -9,6 +9,8 @@ pub enum Item {
     /// `owner` is the RNA struct (view, prefs, system, style.*).
     Prop { owner: &'static str, prop: &'static str, label: Option<&'static str> },
     Separator,
+    /// Row drawn only while `when.0 == when.1` (e.g. `view.mini_axis_type == 'MINIMAL'`).
+    PropIf { owner: &'static str, prop: &'static str, label: Option<&'static str>, when: (&'static str, &'static str) },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -22,10 +24,18 @@ pub struct Panel {
     pub items: &'static [Item],
 }
 
-const fn p(owner: &'static str, prop: &'static str) -> Item {
+pub(crate) const fn p(owner: &'static str, prop: &'static str) -> Item {
     Item::Prop { owner, prop, label: None }
 }
-const fn pl(owner: &'static str, prop: &'static str, label: &'static str) -> Item {
+pub(crate) const fn pif(
+    owner: &'static str,
+    prop: &'static str,
+    label: &'static str,
+    when: (&'static str, &'static str),
+) -> Item {
+    Item::PropIf { owner, prop, label: Some(label), when }
+}
+pub(crate) const fn pl(owner: &'static str, prop: &'static str, label: &'static str) -> Item {
     Item::Prop { owner, prop, label: Some(label) }
 }
 use Item::{Heading, Separator};
