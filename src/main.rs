@@ -121,6 +121,7 @@ mod frustum_cull;
 mod bvh_tris;
 mod mesh_batch_cache;
 mod sculpt_automask_popover;
+mod shading_options_popover;
 mod sculpt_dyntopo_layout;
 mod sculpt_remesh_layout;
 mod sculpt_options_layout;
