@@ -124,6 +124,7 @@ mod sculpt_automask_popover;
 mod shading_options_popover;
 mod cycles_sample_mapping;
 mod cycles_camera_projection;
+mod particle_distribute;
 mod sculpt_dyntopo_layout;
 mod sculpt_remesh_layout;
 mod sculpt_options_layout;
