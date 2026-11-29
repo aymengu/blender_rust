@@ -168,6 +168,8 @@ mod infinimesh;
 mod infinimesh_menu;
 mod infinimesh_mode;
 #[allow(dead_code)]
+mod gpu;
+#[allow(dead_code)]
 mod mesh_bevel_edge;
 mod mesh_bevel_meet;
 #[allow(dead_code)]
