@@ -83,7 +83,12 @@ pub fn tile_bytes(d: u32) -> u64 {
 
 /// Number of displacement tiles that fit in `budget` bytes, capped at one per patch, at least 1.
 pub fn max_tiles_for(budget: u64, tile_bytes: u64, patch_count: u32) -> u32 {
-    ((budget / tile_bytes.max(1)).min(patch_count as u64)).max(1) as u32
+    max_tiles_for_u64(budget, tile_bytes, patch_count as u64)
+}
+
+/// Same as `max_tiles_for` for patch counts beyond `u32` (trillion-polygon scenes): clamps to `u32::MAX` instead of wrapping.
+pub fn max_tiles_for_u64(budget: u64, tile_bytes: u64, patch_count: u64) -> u32 {
+    (budget / tile_bytes.max(1)).min(patch_count).clamp(1, u32::MAX as u64) as u32
 }
 
 /// Bytes of one tile at resolution `res` (alias of `tile_bytes`; res 256 is today's tile).
@@ -587,5 +592,26 @@ mod huge_size_tests {
     fn mix_bytes_saturates() {
         assert_eq!(mix_bytes(&[(u32::MAX, u32::MAX), (u32::MAX, u32::MAX)]), u64::MAX);
         assert_eq!(mix_bytes(&[(256, 2)]), 2 * tile_bytes(256));
+    }
+}
+
+#[cfg(test)]
+mod patch_count_limit_tests {
+    use super::*;
+
+    #[test]
+    fn huge_patch_counts_clamp_and_never_wrap_to_zero() {
+        let tb = tile_bytes(256);
+        assert_eq!(max_tiles_for_u64(u64::MAX, tb, 1u64 << 40), u32::MAX);
+        assert_eq!(max_tiles_for_u64(u64::MAX, tb, (1u64 << 32) + 5), u32::MAX);
+        assert_eq!(max_tiles_for_u64(0, tb, 1u64 << 40), 1);
+    }
+
+    #[test]
+    fn u32_wrapper_unchanged() {
+        let tb = tile_bytes(256);
+        assert_eq!(max_tiles_for(tb * 10, tb, 100), 10);
+        assert_eq!(max_tiles_for(tb * 10, tb, 3), 3);
+        assert_eq!(max_tiles_for(1, tb, 0), 1);
     }
 }
