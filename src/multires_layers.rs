@@ -9,6 +9,7 @@
 
 use crate::mesh::Mesh;
 use crate::multires_evaluate::{deltas_from_vertcos, evaluate};
+use crate::multires_gridmask::GridMask;
 use crate::multires_mdisps::MDisps;
 use crate::multires_subdivide::upsample_grid;
 
@@ -26,6 +27,8 @@ pub struct LayerStack {
     top: usize,
     pub layers: Vec<Layer>,
     pub active: usize,
+    /// Per-corner grid paint mask (`CD_GRID_PAINT_MASK`); empty until a mask is created.
+    pub masks: Vec<GridMask>,
 }
 
 /// One row of the list: what the UIList draws.
@@ -47,7 +50,7 @@ pub enum Move {
 impl LayerStack {
     /// A stack for a base mesh with `corners` face corners, with one empty layer "Layer".
     pub fn new(corners: usize) -> LayerStack {
-        let mut s = LayerStack { corners, top: 0, layers: Vec::new(), active: 0 };
+        let mut s = LayerStack { corners, top: 0, layers: Vec::new(), active: 0, masks: Vec::new() };
         s.add_layer("Layer");
         s
     }
@@ -64,7 +67,19 @@ impl LayerStack {
     /// copying the displacement data of a dense mesh.
     pub fn without_grids(&self) -> LayerStack {
         let layers = self.layers.iter().map(|l| Layer { name: l.name.clone(), strength: l.strength, visible: l.visible, grids: Vec::new() }).collect();
-        LayerStack { corners: self.corners, top: self.top, layers, active: self.active }
+        LayerStack { corners: self.corners, top: self.top, layers, active: self.active, masks: self.masks.clone() }
+    }
+
+    /// Creates the zeroed grid masks at the stored top level when none exist.
+    pub fn ensure_masks(&mut self) {
+        if self.masks.is_empty() && self.top > 0 {
+            self.masks = vec![GridMask::new(self.top); self.corners];
+        }
+    }
+
+    /// Mask value of point (x, y) of corner grid `corner` at the stored top level (0 without a mask).
+    pub fn mask_at(&self, corner: usize, x: usize, y: usize) -> f32 {
+        self.masks.get(corner).map_or(0.0, |m| m.sample(self.top, x, y))
     }
 
     /// Stored top level.
@@ -143,8 +158,12 @@ impl LayerStack {
             for l in &mut self.layers {
                 l.grids = vec![MDisps::new(1); self.corners];
             }
+            if !self.masks.is_empty() {
+                self.masks = vec![GridMask::new(1); self.corners];
+            }
         } else {
             self.top += 1;
+            self.masks = self.masks.iter().map(GridMask::upsample).collect();
             for l in &mut self.layers {
                 for g in &mut l.grids {
                     *g = upsample_grid(g);
@@ -156,6 +175,7 @@ impl LayerStack {
     /// `multires_del_higher()`: every layer drops the levels above `keep` (the grids of `keep` stay).
     pub fn delete_levels_above(&mut self, keep: usize) {
         while self.top > keep {
+            self.masks.iter_mut().for_each(|m| m.downsample(self.top - 1));
             for l in &mut self.layers {
                 for g in &mut l.grids {
                     *g = crate::multires_settings::downsample(g);
@@ -231,6 +251,18 @@ impl LayerStack {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn masks_survive_add_level_and_delete_levels() {
+        let mut s = LayerStack::new(4);
+        s.add_level();
+        s.ensure_masks();
+        s.masks[2].data[0] = 1.0;
+        s.add_level();
+        assert_eq!((s.masks[2].level, s.mask_at(2, 0, 0), s.mask_at(1, 0, 0)), (2, 1.0, 0.0));
+        s.delete_levels_above(1);
+        assert_eq!((s.masks[2].level, s.mask_at(2, 0, 0)), (1, 1.0));
+    }
 
     fn stack_with_two() -> (Mesh, LayerStack) {
         let cube = Mesh::cube(2.0);
