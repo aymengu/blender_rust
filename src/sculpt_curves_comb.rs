@@ -5,7 +5,6 @@
 
 #![allow(dead_code)]
 
-pub use crate::sculpt_curves_snake_hook::dist_sq_to_segment_v3;
 
 type V2 = [f32; 2];
 type V3 = [f32; 3];

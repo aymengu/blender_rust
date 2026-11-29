@@ -4,8 +4,6 @@
 //! Migrated from Infinimesh `src/main.rs`; logic unchanged. Also carries the brush/seam and level-error tests that
 //! were held back from the displacement PR for size.
 
-use super::culling::*;
-use super::displacement::*;
 use super::patch::*;
 
 /// Undo bookkeeping: a fixed pool of tile-copy slots, one stack entry per finished stroke.

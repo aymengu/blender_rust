@@ -4,10 +4,6 @@
 //! Migrated from Infinimesh `src/main.rs`; formulas unchanged. Tile layout: (257*257 rounded to even) f16 texels, two per
 //! u32, displacement along the interpolated normal scaled by the patch scale (see docs/ARCHITECTURE notes in the map).
 
-use glam::Vec3;
-
-use super::patch::*;
-
 pub fn f16_to_f32(h: u16) -> f32 {
     let sign = ((h >> 15) & 1) as u32;
     let exp = ((h >> 10) & 0x1f) as u32;
