@@ -3307,6 +3307,7 @@ impl ApplicationHandler for App {
                 buf.present().expect("present");
                 let ms = frame_start.elapsed().as_secs_f32() * 1000.0;
                 self.frame_ms = if self.frame_ms == 0.0 { ms } else { self.frame_ms * 0.8 + ms * 0.2 };
+                self.scene.govern_infinimesh(ms);
             }
 
             _ => {}
