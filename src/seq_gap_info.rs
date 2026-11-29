@@ -92,7 +92,7 @@ mod tests {
     fn gap_before_first_strip_and_on_strip_forward_search() {
         let strips = [at(10.0, 5), at(30.0, 5)];
         let g = seq_time_gap_info_get(0, 40, 24.0, &strips, 3);
-        assert_eq!((g.gap_start_frame, g.gap_length, g.gap_exists), (-1, 11, true));
+        assert_eq!((g.gap_start_frame, g.gap_length, g.gap_exists), (0, 10, true));
         let h = seq_time_gap_info_get(0, 40, 24.0, &strips, 12);
         assert_eq!((h.gap_start_frame, h.gap_length, h.gap_exists), (15, 15, true));
     }
