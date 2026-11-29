@@ -133,6 +133,7 @@ pub fn layout(user: &UserDef, header: Rcti, state: &HeaderState) -> Vec<Item> {
         crate::object_mode::ObjectMode::Sculpt => ("Sculpt Mode".to_string(), Icon::SculptMode),
         crate::object_mode::ObjectMode::Edit => ("Edit Mode".to_string(), Icon::EditMode),
         crate::object_mode::ObjectMode::Object => ("Object Mode".to_string(), Icon::ObjectMode),
+        m @ crate::object_mode::ObjectMode::Infinimesh => (crate::object_mode::label(m).to_string(), Icon::ModRemesh),
     };
     let w = dropdown_width(user, Some(&label));
     items.push(Item { action: Action::Mode, rect: c.place(w, true), look: Look::Dropdown { icon: mode_icon, label: Some(label) } });
@@ -405,5 +406,6 @@ mod tests {
         assert_eq!(label(ObjectMode::Edit), Some((Some("Edit Mode".to_string()), Icon::EditMode)));
         assert_eq!(label(ObjectMode::Sculpt), Some((Some("Sculpt Mode".to_string()), Icon::SculptMode)));
         assert_eq!(label(ObjectMode::Object), Some((Some("Object Mode".to_string()), Icon::ObjectMode)));
+        assert_eq!(label(ObjectMode::Infinimesh), Some((Some("Infinimesh Mode".to_string()), Icon::ModRemesh)));
     }
 }
