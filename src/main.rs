@@ -613,8 +613,6 @@ struct App {
     infinimesh_mode: bool,
 }
 
-/// After a change of geometry, visibility or transforms: builds the modifier results and restarts the TAA
-/// accumulation (selection changes only need a redraw).
 /// `draw_manager.cc` role: the GPU draws the region when available, else `workbench::draw_scene`.
 fn draw_main_region(gpu: &mut Option<gpu::viewport::GpuViewport>, tried: &mut bool, buf: &mut [u32], rw: usize, rh: usize, region: area::Rcti, rv3d: &view3d::RegionView3D, xray: bool, scene: &scene::Scene) -> workbench::SceneRender {
     if !*tried {
@@ -636,6 +634,8 @@ fn draw_main_region(gpu: &mut Option<gpu::viewport::GpuViewport>, tried: &mut bo
     workbench::draw_scene(buf, rw, rh, region, rv3d, xray, scene)
 }
 
+/// After a change of geometry, visibility or transforms: builds the modifier results and restarts the TAA
+/// accumulation (selection changes only need a redraw).
 fn scene_changed(scene: &mut scene::Scene, taa: &mut taa::TaaState) {
     scene.update_eval();
     *taa = taa::TaaState::default();
