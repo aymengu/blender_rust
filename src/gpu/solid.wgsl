@@ -9,6 +9,7 @@ struct SolidU {
 struct VIn {
   @location(0) pos: vec3<f32>,
   @location(1) nrm: vec3<f32>,
+  @location(2) id: u32,
 };
 struct VOut {
   @builtin(position) clip: vec4<f32>,
