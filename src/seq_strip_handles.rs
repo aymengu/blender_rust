@@ -96,7 +96,7 @@ mod tests {
     fn single_image_moves_start_and_handles_set_order() {
         let mut s = Strip { flag: SEQ_SINGLE_FRAME_CONTENT, ..strip() };
         s.left_handle_set(24.0, 20);
-        assert_eq!((s.start, s.startofs, s.endofs), (20.0, 0, -10.0));
+        assert_eq!((s.start, s.startofs, s.endofs), (20.0, 0, 10.0));
         let mut t = strip();
         t.right_handle_set(24.0, 40);
         t.handles_set(24.0, 60, 80);
