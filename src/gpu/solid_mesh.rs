@@ -9,6 +9,8 @@ use glam::Vec3;
 pub struct SolidVertex {
     pub pos: [f32; 3],
     pub nrm: [f32; 3],
+    /// Object id + 1 (0 = background) for the picking target.
+    pub id: u32,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -27,6 +29,12 @@ impl SolidData {
 /// of a triangle is its normalised winding normal (`+Z` for a degenerate one).
 pub fn build(mesh: &Mesh) -> SolidData {
     let mut d = SolidData::default();
+    append(&mut d, mesh, 0);
+    d
+}
+
+/// Appends the triangles of `mesh` to `d`, every vertex carrying `id`.
+pub fn append(d: &mut SolidData, mesh: &Mesh, id: u32) {
     for f in &mesh.faces {
         if f.len() < 3 || f.iter().any(|&i| i as usize >= mesh.verts.len()) {
             continue;
@@ -37,11 +45,10 @@ pub fn build(mesh: &Mesh) -> SolidData {
             let n = (b - a).cross(c - a).try_normalize().unwrap_or(Vec3::Z);
             for q in [a, b, c] {
                 d.indices.push(d.vertices.len() as u32);
-                d.vertices.push(SolidVertex { pos: q.to_array(), nrm: n.to_array() });
+                d.vertices.push(SolidVertex { pos: q.to_array(), nrm: n.to_array(), id });
             }
         }
     }
-    d
 }
 
 #[cfg(test)]
@@ -58,7 +65,7 @@ mod tests {
             assert!((n.length() - 1.0).abs() < 1e-5);
             assert!(n.dot(c) > 0.0, "outward: {n:?} at {c:?}");
         }
-        assert_eq!(bytemuck::cast_slice::<SolidVertex, u8>(&d.vertices).len(), 36 * 24);
+        assert_eq!(bytemuck::cast_slice::<SolidVertex, u8>(&d.vertices).len(), 36 * 28);
     }
 
     #[test]
