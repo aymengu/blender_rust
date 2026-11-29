@@ -141,6 +141,19 @@ pub fn psys_uv_to_w(mut u: f32, mut v: f32, quad: bool) -> [f32; 4] {
     w
 }
 
+/// `hammersley_create`: `n` points `(k / n + ofs0, radical_inverse(k) + ofs1)` modulo 1 with offsets drawn from the
+/// seeded generator; written as `out[2k]`, `out[2k + 1]`.
+pub fn hammersley_create(out: &mut [f32], n: i32, seed: i32, amount: f32) {
+    let mut rng = crate::bli_rand::Rng::new(31415926_i32.wrapping_add(n).wrapping_add(seed) as u32);
+    let ofs0 = rng.get_double() + amount as f64;
+    let ofs1 = rng.get_double() + amount as f64;
+    for k in 0..n.max(0) as usize {
+        let t = crate::bli_rand::hammersley_1d(k as u32);
+        out[2 * k] = ((k as f64 / n as f64 + ofs0) % 1.0) as f32;
+        out[2 * k + 1] = ((t + ofs1) % 1.0) as f32;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,5 +245,30 @@ mod tests {
         let x: f32 = (0..4).map(|i| w[i] * v[i][0]).sum();
         let y: f32 = (0..4).map(|i| w[i] * v[i][1]).sum();
         assert!(near(x, 0.7) && near(y, 0.3), "{w:?}");
+    }
+
+    #[test]
+    fn hammersley_points_follow_the_formula() {
+        let n = 16;
+        let mut out = vec![0.0_f32; 2 * n as usize];
+        hammersley_create(&mut out, n, 3, 0.0);
+        let mut rng = crate::bli_rand::Rng::new((31415926 + n + 3) as u32);
+        let (o0, o1) = (rng.get_double(), rng.get_double());
+        for k in 0..n as usize {
+            let x = ((k as f64 / n as f64 + o0) % 1.0) as f32;
+            let y = ((crate::bli_rand::hammersley_1d(k as u32) + o1) % 1.0) as f32;
+            assert_eq!((out[2 * k], out[2 * k + 1]), (x, y));
+            assert!((0.0..1.0).contains(&out[2 * k]) && (0.0..1.0).contains(&out[2 * k + 1]));
+        }
+    }
+
+    #[test]
+    fn hammersley_is_deterministic_and_seed_dependent() {
+        let (mut a, mut b, mut c) = (vec![0.0; 20], vec![0.0; 20], vec![0.0; 20]);
+        hammersley_create(&mut a, 10, 1, 0.25);
+        hammersley_create(&mut b, 10, 1, 0.25);
+        hammersley_create(&mut c, 10, 2, 0.25);
+        assert_eq!(a, b);
+        assert_ne!(a, c);
     }
 }
