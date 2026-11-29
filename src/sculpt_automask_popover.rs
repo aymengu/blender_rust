@@ -140,11 +140,10 @@ pub fn layout(user: &UserDef, s: &AutomaskSettings, use_face_set: bool, pos: [i3
         y -= h;
         r
     };
-    let mut title = row_rect(unit);
+    let title = row_rect(unit);
     let mut items = Vec::new();
     for (i, r) in list.iter().enumerate() {
         match *r {
-            Row::Label(_) if i == 0 => title = title,
             Row::Label(_) | Row::CavityCurve => {}
             Row::Separator => {
                 row_rect(unit / 2);

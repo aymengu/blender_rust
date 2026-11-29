@@ -8,6 +8,9 @@
 //!
 //! No areas / widgets / viewport yet.
 
+/* Many modules are faithful Blender ports that are not wired into the UI yet; silence dead-code noise for now. */
+#![allow(dead_code)]
+
 #[allow(dead_code)]
 mod area;
 mod deform_vert;
