@@ -10,6 +10,8 @@ fontdue = "0.9"
 ruzstd = "0.9.1"
 glam = "0.29"
 bytemuck = { version = "1", features = ["derive"] }
+wgpu = "=22.1.0"
+pollster = "0.3"
 gif = { version = "0.13", default-features = false, features = ["std", "color_quant"] }
 
 [dev-dependencies]
