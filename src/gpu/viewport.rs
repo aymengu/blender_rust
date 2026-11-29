@@ -67,7 +67,7 @@ impl GpuViewport {
         }
         let v = &rv3d.viewmat;
         let u = SolidUniforms { view_proj: view_proj(&rv3d.persmat), light_dir: [v[0][2], v[1][2], v[2][2], 0.0], color: [0.8, 0.8, 0.8, 1.0] };
-        let f = self.pass.render_frame(&self.gpu, &scene_data::build(scene), &u, rw as u32, rh as u32, background)?;
+        let f = self.pass.render_cached(&self.gpu, scene_data::signature(scene), || scene_data::build(scene), &u, rw as u32, rh as u32, background)?;
         blit(buf, width, height, &region, &f.pixels, rw as usize, rh as usize);
         Some(SceneRender { depth: f.depth, ids: f.ids })
     }

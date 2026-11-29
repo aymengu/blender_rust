@@ -5,6 +5,27 @@ use super::solid_mesh::{append, SolidData};
 use crate::mesh::Mesh;
 use crate::scene::{mat4_mul_point, Scene};
 
+/// Hash of everything `build` reads (visible objects' ids, world matrices, evaluated meshes): equal while the
+/// geometry is unchanged, so camera-only navigation keeps the uploaded buffers (`draw_manager.cc` redraw-skip role).
+pub fn signature(scene: &Scene) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for o in scene.objects.iter().filter(|o| !o.hidden) {
+        let Some(mesh) = o.evaluated() else { continue };
+        o.id.hash(&mut h);
+        for c in o.world_matrix().iter().flatten() {
+            c.to_bits().hash(&mut h);
+        }
+        for v in &mesh.verts {
+            for c in v {
+                c.to_bits().hash(&mut h);
+            }
+        }
+        mesh.faces.hash(&mut h);
+    }
+    h.finish()
+}
+
 pub fn build(scene: &Scene) -> SolidData {
     let mut d = SolidData::default();
     for o in scene.objects.iter().filter(|o| !o.hidden) {
@@ -34,6 +55,16 @@ mod tests {
         let first = s.objects.iter().find(|o| o.evaluated().is_some()).unwrap();
         assert!(d.vertices.iter().any(|v| v.id == first.id + 1));
         assert!(d.vertices.iter().all(|v| v.id >= 1));
+    }
+
+    #[test]
+    fn the_signature_only_changes_with_the_geometry() {
+        let mut s = lit(Scene::startup());
+        let before = signature(&s);
+        assert_eq!(signature(&s), before, "unchanged scene");
+        let i = s.objects.iter().position(|o| o.evaluated().is_some() && !o.hidden).unwrap();
+        s.objects[i].loc[0] += 1.0;
+        assert_ne!(signature(&s), before, "a move changes it");
     }
 
     #[test]
