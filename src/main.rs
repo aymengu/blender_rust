@@ -1603,7 +1603,7 @@ impl ApplicationHandler for App {
                 } else if let Some(window) = modifier_panel::window_rect(user, layout.properties).filter(|w| w.isect_pt_v(self.cursor) && content == properties_space::Content::Modifiers) {
                     /* The Modifiers tab of the properties editor acts on the active object. */
                     let below = properties_space::panels_below_path(window, object_tab_context::layout(user, window).as_ref());
-                    let widgets = modifier_panel::widgets(user, below, &modifier_panel::PanelState::of(&self.scene, self.mod_add_open).with_edit(self.mod_edit.as_ref()));
+                    let widgets = modifier_panel::widgets(user, below, &modifier_panel::PanelState::of(&self.scene, self.mod_add_open).with_edit(self.mod_edit.as_ref()).with_mode(self.sculpt.is_some(), self.edit_mode));
                     if let Some(action) = modifier_panel::action_at(&widgets, self.cursor) {
                         let action = if self.modifiers.control_key() { modifier_panel::with_ctrl(action) } else { action };
                         /* A double-click on a modifier's name edits it (Blender's text field of the panel header). */
@@ -3006,7 +3006,7 @@ impl ApplicationHandler for App {
                                 }
                                 properties_space::Content::Modifiers => {
                                     let below = properties_space::panels_below_path(window, rows.as_ref());
-                                    let widgets = modifier_panel::widgets(user, below, &modifier_panel::PanelState::of(&self.scene, self.mod_add_open).with_edit(self.mod_edit.as_ref()));
+                                    let widgets = modifier_panel::widgets(user, below, &modifier_panel::PanelState::of(&self.scene, self.mod_add_open).with_edit(self.mod_edit.as_ref()).with_mode(self.sculpt.is_some(), self.edit_mode));
                                     modifier_panel::draw(&mut buf, w, h, user, &widgets);
                                 }
                                 properties_space::Content::Empty => {}
