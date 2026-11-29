@@ -263,6 +263,16 @@ fn clip_world(poly: &[V3], planes: &[[f32; 4]; 4]) -> Vec<V3> {
     poly
 }
 
+/// A triangle that is clockwise on screen faces away from the viewer (`frag_transparent()` flips its normal).
+fn is_backfacing(t: &[[f32; 3]; 3]) -> bool {
+    edge(&t[0], &t[1], &t[2]) < 0.0
+}
+
+#[cfg(test)]
+thread_local! {
+    static BINNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn edge(a: &[f32], b: &[f32], c: &[f32]) -> f32 {
     (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 }
@@ -319,6 +329,8 @@ struct Target<'a> {
     jobs: Vec<Job>,
     /// `Some` in X-ray mode (`SceneState::xray_mode`): every face goes to the transparent pass.
     xray: Option<Xray>,
+    /// `V3D_SHADING_BACKFACE_CULLING` in solid mode: clockwise (back facing) triangles are dropped before binning.
+    cull_back: bool,
 }
 
 impl Target<'_> {
@@ -362,6 +374,11 @@ impl Target<'_> {
         if area == 0.0 {
             return;
         }
+        if self.cull_back && self.xray.is_none() && is_backfacing(&t) {
+            return;
+        }
+        #[cfg(test)]
+        BINNED.with(|b| b.set(b.get() + 1));
         if area < 0.0 {
             t.swap(1, 2);
             ns.swap(1, 2);
@@ -742,6 +759,11 @@ pub fn draw_scene(buf: &mut [u32], width: usize, height: usize, region: Rcti, rv
 /// `draw_scene()` with an explicit thread count (the image does not depend on it).
 #[allow(clippy::too_many_arguments)]
 pub fn draw_scene_threads(buf: &mut [u32], width: usize, height: usize, region: Rcti, rv3d: &RegionView3D, xray: bool, scene: &Scene, threads: usize) -> SceneRender {
+    draw_scene_culled(buf, width, height, region, rv3d, xray, scene, threads, false)
+}
+
+/// `draw_scene_threads` with solid mode backface culling (`cull_back`, from the shading popover).
+pub fn draw_scene_culled(buf: &mut [u32], width: usize, height: usize, region: Rcti, rv3d: &RegionView3D, xray: bool, scene: &Scene, threads: usize, cull_back: bool) -> SceneRender {
     let (rw, rh) = (region.size_x() + 1, region.size_y() + 1);
     if rw <= 0 || rh <= 0 {
         return SceneRender { depth: Vec::new(), ids: Vec::new() };
@@ -758,6 +780,7 @@ pub fn draw_scene_threads(buf: &mut [u32], width: usize, height: usize, region: 
         ids: vec![0; n],
         cur_id: 0,
         cur_mask: [0.0; 3],
+        cull_back,
         xray: xray.then(|| Xray {
             alpha: SHADING_XRAY_ALPHA,
             accum: vec![[0.0; 3]; n],
@@ -813,6 +836,34 @@ mod tests {
         let region = Rcti { xmin: 0, xmax: w as i32 - 1, ymin: 0, ymax: h as i32 - 1 };
         let r = draw_scene(&mut buf, w, h, region, &rv3d, false, scene);
         (buf, r, w, h)
+    }
+
+    #[test]
+    fn backfacing_is_clockwise_on_screen() {
+        assert!(!is_backfacing(&[[0.0, 0.0, 0.5], [4.0, 0.0, 0.5], [0.0, 4.0, 0.5]]));
+        assert!(is_backfacing(&[[0.0, 0.0, 0.5], [0.0, 4.0, 0.5], [4.0, 0.0, 0.5]]));
+        assert!(!is_backfacing(&[[0.0, 0.0, 0.5]; 3]));
+    }
+
+    /* A closed cube: culling drops the back faces (half of the triangles up to edge-on ones) and the image stays. */
+    #[test]
+    fn culling_a_closed_cube_halves_the_jobs() {
+        let scene = Scene::startup();
+        let (w, h) = (200usize, 100usize);
+        let mut rv3d = RegionView3D::default();
+        rv3d.viewquat = crate::view3d::STARTUP_VIEWQUAT;
+        rv3d.update(&View3D::default(), w as i32, h as i32);
+        let region = Rcti { xmin: 0, xmax: w as i32 - 1, ymin: 0, ymax: h as i32 - 1 };
+        let run = |cull: bool| {
+            BINNED.with(|b| b.set(0));
+            let mut buf = vec![0u32; w * h];
+            draw_scene_culled(&mut buf, w, h, region, &rv3d, false, &scene, 1, cull);
+            (buf, BINNED.with(|b| b.get()))
+        };
+        let (plain, all) = run(false);
+        let (culled, kept) = run(true);
+        assert!(kept > 0 && kept * 2 <= all + 2 && kept * 2 + 2 >= all, "all {all} kept {kept}");
+        assert_eq!(plain, culled);
     }
 
     /* The id buffer holds `Object::id + 1` at the centre, 0 in a corner, and nothing for hidden objects. */
