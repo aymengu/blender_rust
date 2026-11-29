@@ -128,6 +128,7 @@ mod pbvh_build;
 mod pbvh_normals;
 mod pbvh_partition;
 mod eevee_sampling_patterns;
+mod eevee_sampling_cdf;
 mod eevee_dof_disk;
 mod pbvh_query;
 mod pbvh_search;
