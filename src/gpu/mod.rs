@@ -4,6 +4,7 @@ pub mod context;
 pub mod cull_pass;
 pub mod draw_args;
 pub mod mesh_buffers;
+pub mod solid_mesh;
 pub mod target;
 pub mod timer;
 pub mod uniforms;
