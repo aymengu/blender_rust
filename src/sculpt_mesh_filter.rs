@@ -2,7 +2,7 @@
 //! Sphere and Random (`calc_inflate_filter`, `calc_scale_filter`, `calc_sphere_filter`, `calc_random_filter`).
 //! The factor of a vertex is `(1 - mask) * strength` (0 when hidden); the translation is added to the original
 //! position (the modal operator restores the stroke start before every step for these filters). Smooth, Relax,
-//! Sharpen and the other continuous filters are not ported here.
+//! Surface Smooth and Enhance Details are in `sculpt_mesh_filter_smooth`; Sharpen is not ported yet.
 //! `sculpt_mesh_update_strength`: `strength = start_strength * (start_x - x) * -0.001 * UI_SCALE_FAC`.
 
 use crate::face_set::hash_int_2d;
@@ -14,6 +14,16 @@ pub enum FilterType {
     Inflate,
     Sphere,
     Random,
+    Smooth,
+    Relax,
+    SurfaceSmooth,
+    EnhanceDetails,
+}
+
+/// `sculpt_mesh_filter_is_continuous`: applied again to the current positions on every mouse move instead of to
+/// the start positions.
+pub fn is_continuous(kind: FilterType) -> bool {
+    matches!(kind, FilterType::Smooth | FilterType::Relax)
 }
 
 /// The strength of the filter for a mouse x (`sculpt_mesh_update_strength`).
@@ -30,6 +40,20 @@ fn random_factor(p: V3, seed: u32) -> f32 {
 /// The filtered vertex positions: `orig` moved by the filter at `strength`. `mask` (empty = none) and `hide_vert`
 /// scale the factor down.
 pub fn apply(mesh: &Mesh, orig: &[V3], mask: &[f32], hide_vert: Option<&[bool]>, kind: FilterType, strength: f32, seed: u32) -> Vec<V3> {
+    use crate::sculpt_mesh_filter_smooth as sm;
+    if matches!(kind, FilterType::Smooth | FilterType::Relax | FilterType::SurfaceSmooth | FilterType::EnhanceDetails) {
+        /* `fill_factor_from_hide_and_mask` then `scale_factors(strength)`; each filter clamps its own range. */
+        let factors: Vec<f32> = (0..orig.len())
+            .map(|i| if hide_vert.is_some_and(|h| h.get(i).copied().unwrap_or(false)) { 0.0 } else { (1.0 - mask.get(i).copied().unwrap_or(0.0)) * strength })
+            .collect();
+        let nb = sm::neighbors(mesh);
+        return match kind {
+            FilterType::Smooth => sm::smooth(&mesh.verts, &nb, &factors),
+            FilterType::Relax => sm::relax(&mesh.verts, &mesh.faces, &nb, &factors),
+            FilterType::SurfaceSmooth => sm::surface_smooth(orig, &nb, &factors, sm::SURFACE_SMOOTH_SHAPE_PRESERVATION, sm::SURFACE_SMOOTH_CURRENT_VERTEX),
+            _ => sm::enhance_details(orig, &nb, &factors),
+        };
+    }
     let normals = if kind == FilterType::Inflate || kind == FilterType::Random {
         let m = Mesh { verts: orig.to_vec(), faces: mesh.faces.clone() };
         m.vertex_normals()
@@ -50,6 +74,7 @@ pub fn apply(mesh: &Mesh, orig: &[V3], mask: &[f32], hide_vert: Option<&[bool]>,
                     scale([(n[0] - p[0]) * 0.5, (n[1] - p[1]) * 0.5, (n[2] - p[2]) * 0.5], f.abs())
                 }
                 FilterType::Random => scale(normals[i], f * random_factor(p, seed)),
+                _ => [0.0; 3],
             };
             [p[0] + t[0], p[1] + t[1], p[2] + t[2]]
         })
