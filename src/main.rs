@@ -127,6 +127,7 @@ mod sculpt_symmetry_layout;
 mod pbvh_build;
 mod pbvh_normals;
 mod pbvh_partition;
+mod eevee_sampling_patterns;
 mod pbvh_query;
 mod pbvh_search;
 mod sculpt_automask_apply;
