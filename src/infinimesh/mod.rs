@@ -7,6 +7,7 @@
 pub mod adaptive_lod;
 pub mod culling;
 pub mod displacement;
+pub mod gpu_brush;
 pub mod patch;
 pub mod shaders;
 pub mod subdivision;
