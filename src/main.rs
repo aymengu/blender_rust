@@ -566,6 +566,9 @@ struct App {
     sculpt_drag: Option<sculpt_header::Action>,
     /// Workbench temporal anti-aliasing accumulation of the main region.
     taa: taa::TaaState,
+    /// GPU solid pass of the main region, created on the first draw (`None`: CPU path).
+    gpu: Option<gpu::viewport::GpuViewport>,
+    gpu_tried: bool,
     /// `Scene::r.cfra`, the current frame; `None` is the startup frame 1.
     frame: Option<i32>,
     /// A LEFTMOUSE drag in the timeline's time scrub strip is running (the frame follows the cursor).
@@ -608,6 +611,27 @@ struct App {
     edit_mode: bool,
     /// Infinimesh Mode (exclusive with Edit and Sculpt Mode).
     infinimesh_mode: bool,
+}
+
+/// `draw_manager.cc` role: the GPU draws the region when available, else `workbench::draw_scene`.
+fn draw_main_region(gpu: &mut Option<gpu::viewport::GpuViewport>, tried: &mut bool, buf: &mut [u32], rw: usize, rh: usize, region: area::Rcti, rv3d: &view3d::RegionView3D, xray: bool, scene: &scene::Scene) -> workbench::SceneRender {
+    if !*tried {
+        *tried = true;
+        let env = std::env::var("BLENDER_RS_CPU").ok();
+        if gpu::viewport::use_gpu(env.as_deref(), true) {
+            *gpu = gpu::viewport::GpuViewport::new();
+        }
+    }
+    if !xray {
+        if let Some(g) = gpu.as_ref() {
+            let c = theme::SPACE_VIEW3D_BACK;
+            let bg = [c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0];
+            if let Some(r) = g.draw_scene(buf, rw, rh, region, rv3d, scene, bg) {
+                return r;
+            }
+        }
+    }
+    workbench::draw_scene(buf, rw, rh, region, rv3d, xray, scene)
 }
 
 /// After a change of geometry, visibility or transforms: builds the modifier results and restarts the TAA
@@ -3053,7 +3077,7 @@ impl ApplicationHandler for App {
                             let mut tmp = self.taa.take_scratch((rw * rh) as usize, theme::SPACE_VIEW3D_BACK.to_xrgb());
                             let tmp_region = area::Rcti { xmin: 0, xmax: rw - 1, ymin: 0, ymax: rh - 1 };
                             self.scene.update_eval();
-                            let render = workbench::draw_scene(&mut tmp, rw as usize, rh as usize, tmp_region, &self.rv3d, self.xray, &self.scene);
+                            let render = draw_main_region(&mut self.gpu, &mut self.gpu_tried, &mut tmp, rw as usize, rh as usize, tmp_region, &self.rv3d, self.xray, &self.scene);
                             self.scene_depth = render.depth;
                             self.scene_ids = render.ids;
                             taa::TaaState::blit_sample(&tmp, rw as usize, rh as usize, &mut buf, w, h, layout.main);
@@ -3066,7 +3090,7 @@ impl ApplicationHandler for App {
                             let mut tmp = self.taa.take_scratch((rw * rh) as usize, theme::SPACE_VIEW3D_BACK.to_xrgb());
                             let tmp_region = area::Rcti { xmin: 0, xmax: rw - 1, ymin: 0, ymax: rh - 1 };
                             self.scene.update_eval();
-                            let render = workbench::draw_scene(&mut tmp, rw as usize, rh as usize, tmp_region, &jittered, self.xray, &self.scene);
+                            let render = draw_main_region(&mut self.gpu, &mut self.gpu_tried, &mut tmp, rw as usize, rh as usize, tmp_region, &jittered, self.xray, &self.scene);
                             if sample == 0 {
                                 self.scene_depth = render.depth;
                                 self.scene_ids = render.ids;
