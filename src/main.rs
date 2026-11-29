@@ -622,6 +622,16 @@ fn set_status_title(window: &Window, text: Option<&str>) {
 /// What the 3D viewport header shows.
 use object_mode::mode_of;
 
+/// Pixels the base mesh of the active object spans on screen (bounds diagonal over the pixel size at the view
+/// distance, `ED_view3d_pixel_size` role); 0 when unknown. The base mesh is used so the refinement does not feed back.
+fn infinimesh_screen_px(scene: &scene::Scene, rv3d: &view3d::RegionView3D) -> f32 {
+    let Some(o) = scene.active_object() else { return 0.0 };
+    let Some((lo, hi)) = o.mesh().and_then(|m| m.bounds()) else { return 0.0 };
+    let diag = (0..3).map(|k| ((hi[k] - lo[k]) * o.scale[k]).powi(2)).sum::<f32>().sqrt();
+    let pix = if rv3d.ortho { rv3d.pixsize } else { rv3d.pixsize * rv3d.dist };
+    if pix > 0.0 { diag / pix } else { 0.0 }
+}
+
 /// The pull-down a header button opens.
 fn header_menu_of(action: view3d_header::Action) -> Option<header_menu::Which> {
     use view3d_header::Action;
@@ -2871,6 +2881,7 @@ impl ApplicationHandler for App {
                     self.scene.infinimesh_view = self.infinimesh_mode;
                     self.taa = taa::TaaState::default();
                 }
+                self.scene.infinimesh_screen_px = if self.infinimesh_mode { infinimesh_screen_px(&self.scene, &self.rv3d) } else { 0.0 };
                 /* The modifiers that depend on time (Build) follow the current frame. */
                 if self.scene.set_frame(self.frame.unwrap_or(1)) {
                     scene_changed(&mut self.scene, &mut self.taa);
