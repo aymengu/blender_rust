@@ -76,7 +76,9 @@ pub fn tile_max_f16(b: &[u8], tw: usize, n: usize) -> Vec<f32> {
 
 /// Bytes of one displacement tile: (d+1)^2 f16 texels rounded up to an even count (two per u32), matching `stride` in brush.wgsl.
 pub fn tile_bytes(d: u32) -> u64 {
-    (((d + 1) * (d + 1) + 1) & !1) as u64 * 2
+    // 64-bit grid area like `subdiv_ccg.cc` (`int64_t grid_area = grid_size * grid_size`); u32 math wrapped for d >= 65535.
+    let n = d as u64 + 1;
+    (n.saturating_mul(n).saturating_add(1) & !1).saturating_mul(2)
 }
 
 /// Number of displacement tiles that fit in `budget` bytes, capped at one per patch, at least 1.
@@ -99,7 +101,7 @@ pub fn pool_capacity(budget: u64, res: u32) -> u32 {
 /// Total bytes of a tile mix given as (resolution, count) pairs.
 #[allow(dead_code)]
 pub fn mix_bytes(mix: &[(u32, u32)]) -> u64 {
-    mix.iter().map(|&(r, n)| tile_bytes_for_res(r) * n as u64).sum()
+    mix.iter().map(|&(r, n)| tile_bytes_for_res(r).saturating_mul(n as u64)).fold(0u64, u64::saturating_add)
 }
 
 /// CPU reference for promoting a displacement tile to double resolution. `src` holds (r+1)^2 vertex samples of an r x r cell grid
@@ -566,5 +568,24 @@ mod max_tiles_tests {
         assert_eq!(max_tiles_for(1 << 30, tile_bytes(256), 100), 100);
         assert_eq!(max_tiles_for(0, tile_bytes(256), 100), 1);
         assert_eq!(max_tiles_for(1 << 30, tile_bytes(256), 0), 1);
+    }
+}
+
+#[cfg(test)]
+mod huge_size_tests {
+    use super::*;
+
+    #[test]
+    fn today_tile_unchanged_and_huge_res_does_not_wrap() {
+        assert_eq!(tile_bytes(256), 257 * 257 * 2 + 2);
+        assert!(tile_bytes(70_000) > tile_bytes(65_535));
+        assert_eq!(tile_bytes(u32::MAX), u64::MAX);
+        assert_eq!(tile_bytes(1 << 30), (((1u64 << 30) + 1).pow(2) + 1 & !1) * 2);
+    }
+
+    #[test]
+    fn mix_bytes_saturates() {
+        assert_eq!(mix_bytes(&[(u32::MAX, u32::MAX), (u32::MAX, u32::MAX)]), u64::MAX);
+        assert_eq!(mix_bytes(&[(256, 2)]), 2 * tile_bytes(256));
     }
 }
