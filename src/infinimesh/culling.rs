@@ -4,6 +4,8 @@
 //! Migrated from Infinimesh `src/main.rs`; formulas and bit layouts unchanged.
 
 use glam::{Mat4, Vec4};
+#[cfg(test)]
+use glam::Vec3;
 
 use super::patch::*;
 
