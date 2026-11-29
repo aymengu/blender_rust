@@ -128,6 +128,7 @@ mod particle_distribute;
 mod bli_rand;
 mod gp_simplify;
 mod seq_strip_time;
+mod seq_gap_info;
 mod seq_frame_index;
 mod seq_strip_source;
 mod seq_strip_handles;
