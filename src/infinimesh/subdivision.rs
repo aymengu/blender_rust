@@ -15,7 +15,12 @@ pub fn build_mesh(pos: Vec<Vec3>, faces: Vec<Vec<u32>>) -> Result<Mesh, String> 
     build_mesh_ex(pos, faces, true)
 }
 
-pub fn build_mesh_ex(mut pos: Vec<Vec3>, faces: Vec<Vec<u32>>, norm: bool) -> Result<Mesh, String> {
+pub fn build_mesh_ex(pos: Vec<Vec3>, faces: Vec<Vec<u32>>, norm: bool) -> Result<Mesh, String> {
+    build_patches(pos, faces, norm).map(refine_mesh)
+}
+
+/// `build_mesh_ex` without the final refinement: the (normalised) polygons as quad patches, n-gons split at their centre.
+pub fn build_patches(mut pos: Vec<Vec3>, faces: Vec<Vec<u32>>, norm: bool) -> Result<Mesh, String> {
     if pos.is_empty() || faces.is_empty() {
         return Err("no geometry".to_string());
     }
@@ -77,7 +82,7 @@ pub fn build_mesh_ex(mut pos: Vec<Vec3>, faces: Vec<Vec<u32>>, norm: bool) -> Re
             quads.push([f[i], mids[i], fp, mids[(i + n - 1) % n]]);
         }
     }
-    Ok(refine_mesh(Mesh { pos, nrm, quads }))
+    Ok(Mesh { pos, nrm, quads })
 }
 
 pub const MIN_PATCHES: usize = 200_000; // 200k patches * 2 * 4^14 = 107T tris at level 14

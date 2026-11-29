@@ -370,6 +370,8 @@ pub struct Scene {
     frame: i32,
     /// Infinimesh Mode is on: the active mesh object is drawn as its Infinimesh display mesh.
     pub infinimesh_view: bool,
+    /// Quads the display mesh refines to while `infinimesh_view` is on (`infinimesh.set_quads`).
+    pub infinimesh_budget: usize,
     /// Local View (`VIEW3D_OT_localview`): the ids of the objects this mode hid, `None` outside of it. They are kept
     /// apart from the objects the user hid, so leaving gives back exactly the former.
     local_view: Option<Vec<u32>>,
@@ -386,7 +388,7 @@ impl Default for Scene {
 impl Scene {
     /// The factory startup scene.
     pub fn startup() -> Scene {
-        let mut s = Scene { objects: Vec::new(), active: None, next_id: 0, undo: Vec::new(), redo: Vec::new(), select_seed: 0, frame: 1, infinimesh_view: false, local_view: None, materials: vec![crate::material::Material::new("Material")] };
+        let mut s = Scene { objects: Vec::new(), active: None, next_id: 0, undo: Vec::new(), redo: Vec::new(), select_seed: 0, frame: 1, infinimesh_view: false, infinimesh_budget: INFINIMESH_QUADS, local_view: None, materials: vec![crate::material::Material::new("Material")] };
         let deg = std::f32::consts::PI / 180.0;
         let camera = s.new_object("Camera", ObjectData::Camera);
         camera.loc = [7.358_891, -6.925_791, 4.958_309];
@@ -760,7 +762,7 @@ impl Scene {
     pub fn update_eval(&mut self) {
         self.refresh_parents();
         for i in 0..self.objects.len() {
-            let want = if self.infinimesh_view && self.active == Some(self.objects[i].id) && self.objects[i].mesh().is_some() { INFINIMESH_QUADS } else { 0 };
+            let want = if self.infinimesh_view && self.active == Some(self.objects[i].id) && self.objects[i].mesh().is_some() { self.infinimesh_budget } else { 0 };
             if self.objects[i].infinimesh_quads != want {
                 self.objects[i].infinimesh_quads = want;
                 self.objects[i].eval = None;
@@ -3251,6 +3253,9 @@ mod tests {
         assert!(o.evaluated().unwrap().faces.len() >= INFINIMESH_QUADS, "{}", o.evaluated().unwrap().faces.len());
         assert_eq!(o.mesh().unwrap().faces.len(), 6, "the base mesh is untouched");
         assert!(s.objects.iter().filter(|o| Some(o.id) != s.active).all(|o| o.evaluated().is_none_or(|m| m.faces.len() < INFINIMESH_QUADS)));
+        s.infinimesh_budget = 1024;
+        s.update_eval();
+        assert_eq!(s.active_object().unwrap().evaluated().unwrap().faces.len(), 1536, "6 * 4^4 quads reach the 1K budget");
         s.infinimesh_view = false;
         s.update_eval();
         assert_eq!(s.active_object().unwrap().evaluated().unwrap().faces.len(), 6);

@@ -30,6 +30,7 @@ pub enum Action {
     MenuSculpt,
     MenuMask,
     MenuFaceSets,
+    MenuInfinimesh,
     Orientation,
     Pivot,
     Snap,
@@ -140,6 +141,8 @@ pub fn layout(user: &UserDef, header: Rcti, state: &HeaderState) -> Vec<Item> {
     /* `VIEW3D_MT_editor_menus` (space_view3d.py): Sculpt Mode has no Select, Add and Object menus. */
     let menus: &[(Action, &str)] = if state.mode == crate::object_mode::ObjectMode::Sculpt {
         &[(Action::MenuView, "View"), (Action::MenuSculpt, "Sculpt"), (Action::MenuMask, "Mask"), (Action::MenuFaceSets, "Face Sets")]
+    } else if state.mode == crate::object_mode::ObjectMode::Infinimesh {
+        &[(Action::MenuView, "View"), (Action::MenuInfinimesh, "Infinimesh")]
     } else {
         &[(Action::MenuView, "View"), (Action::MenuSelect, "Select"), (Action::MenuAdd, "Add"), (Action::MenuObject, "Object")]
     };
@@ -330,6 +333,20 @@ mod tests {
         assert!(x(Action::MenuSelect).is_none() && x(Action::MenuAdd).is_none() && x(Action::MenuObject).is_none());
         let obj = layout(&user, header(), &state());
         assert!(rect_of(&obj, Action::MenuSculpt).is_none() && rect_of(&obj, Action::MenuAdd).is_some());
+    }
+
+    /* Infinimesh Mode has the View and Infinimesh menus only. */
+    #[test]
+    fn infinimesh_mode_menus() {
+        let user = UserDef::from_window_scale(1.0);
+        let mut st = state();
+        st.mode = crate::object_mode::ObjectMode::Infinimesh;
+        let items = layout(&user, header(), &st);
+        let x = |a| rect_of(&items, a).map(|r| r.xmin);
+        assert!(x(Action::MenuView) < x(Action::MenuInfinimesh));
+        assert!(x(Action::MenuInfinimesh) < x(Action::Orientation));
+        assert!(x(Action::MenuSelect).is_none() && x(Action::MenuSculpt).is_none());
+        assert!(rect_of(&layout(&user, header(), &state()), Action::MenuInfinimesh).is_none());
     }
 
     /* The shading buttons end at the right edge, minus the header offset. */

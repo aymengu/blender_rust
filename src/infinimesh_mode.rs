@@ -1,15 +1,15 @@
 //! Infinimesh Mode display mesh: the active mesh as quad patches, refined by Catmull-Clark until it holds at least
 //! `min_quads` quads (`infinimesh::subdivision`), converted back to a plain `Mesh` for the workbench drawing.
-//! Positions stay in object space (`build_mesh_ex` with `norm = false`).
+//! Positions stay in object space (`build_patches` with `norm = false`).
 
-use crate::infinimesh::subdivision::{build_mesh_ex, refine_mesh_to};
+use crate::infinimesh::subdivision::{build_patches, refine_mesh_to};
 use crate::mesh::Mesh;
 use glam::Vec3;
 
 /// The refined mesh, or `None` for a mesh without geometry or a face that the patch builder rejects.
 pub fn display_mesh(mesh: &Mesh, min_quads: usize) -> Option<Mesh> {
     let pos: Vec<Vec3> = mesh.verts.iter().map(|&[x, y, z]| Vec3::new(x, y, z)).collect();
-    let patches = build_mesh_ex(pos, mesh.faces.clone(), false).ok()?;
+    let patches = build_patches(pos, mesh.faces.clone(), false).ok()?;
     let refined = refine_mesh_to(patches, min_quads);
     Some(Mesh { verts: refined.pos.iter().map(|p| p.to_array()).collect(), faces: refined.quads.iter().map(|q| q.to_vec()).collect() })
 }
