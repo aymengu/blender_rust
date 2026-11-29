@@ -555,6 +555,8 @@ struct App {
     scene_depth: Vec<f32>,
     /// `View3D::shading.flag & V3D_SHADING_XRAY` of the solid shading.
     xray: bool,
+    /// `View3D::shading.flag & V3D_SHADING_BACKFACE_CULLING` (solid shading only).
+    backface_culling: bool,
     /// `View3D::shading.type == OB_WIRE` (toggled with Shift + Z, `view3d.toggle_shading`).
     wire: bool,
     /// `View3D::flag2 & V3D_HIDE_OVERLAYS` (`wm.context_toggle` of `space_data.overlay.show_overlays`, Shift + Alt + Z).
@@ -620,7 +622,7 @@ struct App {
 }
 
 /// `draw_manager.cc` role: the GPU draws the region when available, else `workbench::draw_scene`.
-fn draw_main_region(gpu: &mut Option<gpu::viewport::GpuViewport>, tried: &mut bool, buf: &mut [u32], rw: usize, rh: usize, region: area::Rcti, rv3d: &view3d::RegionView3D, xray: bool, scene: &scene::Scene) -> workbench::SceneRender {
+fn draw_main_region(gpu: &mut Option<gpu::viewport::GpuViewport>, tried: &mut bool, buf: &mut [u32], rw: usize, rh: usize, region: area::Rcti, rv3d: &view3d::RegionView3D, xray: bool, cull_back: bool, scene: &scene::Scene) -> workbench::SceneRender {
     if !*tried {
         *tried = true;
         let env = std::env::var("BLENDER_RS_CPU").ok();
@@ -628,7 +630,8 @@ fn draw_main_region(gpu: &mut Option<gpu::viewport::GpuViewport>, tried: &mut bo
             *gpu = gpu::viewport::GpuViewport::new();
         }
     }
-    if !xray {
+    /* The GPU path does not cull back faces yet: with the option on the CPU rasteriser draws. */
+    if !xray && !cull_back {
         if let Some(g) = gpu.as_ref() {
             let c = theme::SPACE_VIEW3D_BACK;
             let bg = [c.r as f64 / 255.0, c.g as f64 / 255.0, c.b as f64 / 255.0];
@@ -637,7 +640,7 @@ fn draw_main_region(gpu: &mut Option<gpu::viewport::GpuViewport>, tried: &mut bo
             }
         }
     }
-    workbench::draw_scene(buf, rw, rh, region, rv3d, xray, scene)
+    workbench::draw_scene_culled(buf, rw, rh, region, rv3d, xray, scene, workbench::default_threads(), cull_back)
 }
 
 /// After a change of geometry, visibility or transforms: builds the modifier results and restarts the TAA
@@ -3083,7 +3086,7 @@ impl ApplicationHandler for App {
                             let mut tmp = self.taa.take_scratch((rw * rh) as usize, theme::SPACE_VIEW3D_BACK.to_xrgb());
                             let tmp_region = area::Rcti { xmin: 0, xmax: rw - 1, ymin: 0, ymax: rh - 1 };
                             self.scene.update_eval();
-                            let render = draw_main_region(&mut self.gpu, &mut self.gpu_tried, &mut tmp, rw as usize, rh as usize, tmp_region, &self.rv3d, self.xray, &self.scene);
+                            let render = draw_main_region(&mut self.gpu, &mut self.gpu_tried, &mut tmp, rw as usize, rh as usize, tmp_region, &self.rv3d, self.xray, overlay_facing::cull_back_enabled(self.wire, self.backface_culling), &self.scene);
                             self.scene_depth = render.depth;
                             self.scene_ids = render.ids;
                             taa::TaaState::blit_sample(&tmp, rw as usize, rh as usize, &mut buf, w, h, layout.main);
@@ -3096,7 +3099,7 @@ impl ApplicationHandler for App {
                             let mut tmp = self.taa.take_scratch((rw * rh) as usize, theme::SPACE_VIEW3D_BACK.to_xrgb());
                             let tmp_region = area::Rcti { xmin: 0, xmax: rw - 1, ymin: 0, ymax: rh - 1 };
                             self.scene.update_eval();
-                            let render = draw_main_region(&mut self.gpu, &mut self.gpu_tried, &mut tmp, rw as usize, rh as usize, tmp_region, &jittered, self.xray, &self.scene);
+                            let render = draw_main_region(&mut self.gpu, &mut self.gpu_tried, &mut tmp, rw as usize, rh as usize, tmp_region, &jittered, self.xray, overlay_facing::cull_back_enabled(self.wire, self.backface_culling), &self.scene);
                             if sample == 0 {
                                 self.scene_depth = render.depth;
                                 self.scene_ids = render.ids;

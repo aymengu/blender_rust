@@ -44,6 +44,13 @@ pub fn pass_state(shading_type: i32, shading_flag: u32) -> FacingState {
     }
 }
 
+/// Backface culling of the viewport: `pass_state(...).cull_back` for the wire / solid toggle and the
+/// `shading.show_backface_culling` setting.
+pub fn cull_back_enabled(wire: bool, backface_culling: bool) -> bool {
+    let flag = if backface_culling { V3D_SHADING_BACKFACE_CULLING } else { 0 };
+    pass_state(if wire { OB_WIRE } else { OB_SOLID }, flag).cull_back
+}
+
 /// `draw_facing` of `object_sync()`: surface drawn (`dt >= WIRE` and renderable or wire) and `dt >= SOLID`.
 pub fn draw_facing(dt: i32, renderable: bool) -> bool {
     let draw_surface = dt >= OB_WIRE && (renderable || dt == OB_WIRE);
@@ -53,6 +60,13 @@ pub fn draw_facing(dt: i32, renderable: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cull_back_only_in_solid_with_the_setting() {
+        assert!(cull_back_enabled(false, true));
+        assert!(!cull_back_enabled(false, false));
+        assert!(!cull_back_enabled(true, true));
+    }
 
     #[test]
     fn enabled_needs_flag_and_no_xray_selection_or_depth_only() {
