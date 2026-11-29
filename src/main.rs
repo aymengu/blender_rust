@@ -131,6 +131,7 @@ mod seq_strip_time;
 mod seq_gap_info;
 mod com_summed_area_table;
 mod com_pad;
+mod fb_filelist_filter;
 mod fb_filelist_sort;
 mod fb_folder_history;
 mod com_morphological_distance;
