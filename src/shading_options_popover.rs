@@ -4,8 +4,16 @@
 //! (`show_xray_wireframe`). Outline, specular, shadow and depth of field rows are not modelled yet.
 //! Pure geometry and flags: no GPU, no drawing.
 
-use crate::area::Rcti;
+use crate::area::{fill_rect, Rcti};
+use crate::font;
+use crate::theme::Rgba;
 use crate::userdef::UserDef;
+
+const OUTLINE: Rgba = Rgba::hex(0x242424ff);
+const INNER: Rgba = Rgba::hex(0x181818ff);
+const TEXT: Rgba = Rgba::hex(0xddddddff);
+const BOX: Rgba = Rgba::hex(0x545454ff);
+const BOX_ON: Rgba = Rgba::hex(0x4772b3ff);
 
 /// The shading flags the Options section edits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,6 +118,26 @@ pub fn press(l: &Layout, xy: [i32; 2], o: &mut ShadingOptions) -> Press {
     }
 }
 
+/// Draws the panel: Blender checkbox rows (box, tick when on, label).
+pub fn draw(buf: &mut [u32], width: usize, height: usize, user: &UserDef, l: &Layout) {
+    let b = user.pixelsize.max(1);
+    fill_rect(buf, width, height, l.panel, OUTLINE.to_xrgb());
+    let inner = Rcti { xmin: l.panel.xmin + b, xmax: l.panel.xmax - b, ymin: l.panel.ymin + b, ymax: l.panel.ymax - b };
+    fill_rect(buf, width, height, inner, INNER.to_xrgb());
+    for item in &l.items {
+        let side = item.rect.size_y() * 3 / 5;
+        let y0 = item.rect.ymin + (item.rect.size_y() - side) / 2;
+        let bx = Rcti { xmin: item.rect.xmin + b, xmax: item.rect.xmin + b + side - 1, ymin: y0, ymax: y0 + side - 1 };
+        fill_rect(buf, width, height, bx, if item.checked { BOX_ON } else { BOX }.to_xrgb());
+        if item.checked {
+            let m = (side / 4).max(1);
+            fill_rect(buf, width, height, Rcti { xmin: bx.xmin + m, xmax: bx.xmax - m, ymin: bx.ymin + m, ymax: bx.ymax - m }, TEXT.to_xrgb());
+        }
+        let label = Rcti { xmin: bx.xmax + 1 + side / 2, ..item.rect };
+        font::draw_label(buf, width, height, user, label, item.text, TEXT);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,6 +203,15 @@ mod tests {
         assert_eq!(press(&l, [l.panel.xmax + 20, l.panel.ymax], &mut o), Press::Outside);
         assert_eq!(press(&l, [l.panel.xmin, l.panel.ymax], &mut o), Press::Inside);
         assert_eq!(o, ShadingOptions::default());
+    }
+
+    #[test]
+    fn backface_row_press_reaches_cull_back_enabled() {
+        let mut o = ShadingOptions::default();
+        assert!(!crate::overlay_facing::cull_back_enabled(false, o.backface_culling));
+        let l = open(false, &o);
+        press(&l, center(l.items[0].rect), &mut o);
+        assert!(crate::overlay_facing::cull_back_enabled(false, o.backface_culling));
     }
 
     #[test]
