@@ -12,4 +12,5 @@ pub mod gpu_brush;
 pub mod patch;
 pub mod shaders;
 pub mod stats;
+mod stress_500m;
 pub mod subdivision;
