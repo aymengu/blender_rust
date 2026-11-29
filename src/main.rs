@@ -207,6 +207,7 @@ mod properties_space;
 mod sculpt_pivot;
 mod sculpt_mask_init;
 mod sculpt_mesh_filter;
+mod sculpt_mesh_filter_smooth;
 mod sculpt_rotate;
 mod kelvinlet;
 mod sculpt_elastic;
