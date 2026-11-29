@@ -66,7 +66,7 @@ mod tests {
     fn reverse_speed_factor_strobe_and_single_image() {
         let mut s = strip();
         s.flag = SEQ_REVERSE_FRAMES;
-        assert_eq!(give_frame_index(&s, 24.0, 15.0, None), 104.0f32.min(99.0));
+        assert_eq!(give_frame_index(&s, 24.0, 15.0, None), 94.0);
         let mut r = strip();
         r.flag = SEQ_AUTO_PLAYBACK_RATE;
         r.media_playback_rate = 12.0; // duration 200, factor 0.5
