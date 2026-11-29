@@ -12,6 +12,7 @@ pub enum StripType {
     Movie,
     Sound,
     Scene,
+    Image,
 }
 
 /// Subset of `Strip` DNA read by the time functions.
@@ -37,6 +38,9 @@ pub struct Strip {
     pub anim_endofs: i32,
     /// Frame of the last retiming key, when the strip has retiming keys.
     pub retiming_last_key_frame: Option<i32>,
+    /// `Strip::is_effect()`.
+    pub is_effect: bool,
+    pub strobe: f32,
 }
 
 fn round_fl_to_int(f: f32) -> i32 {
