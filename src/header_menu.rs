@@ -20,6 +20,7 @@ pub enum Which {
     View,
     Select,
     Object,
+    Infinimesh,
 }
 
 /// Rows of a header pull-down; `dyntopo` is the state of the Dynamic Topology checkbox.
@@ -31,6 +32,7 @@ pub fn rows_of(which: Which, dyntopo: bool) -> Vec<Row> {
         Which::View => crate::view_menu::rows(&crate::view_menu::ViewState::default()),
         Which::Select => crate::select_menu::SELECT_OBJECT.to_vec(),
         Which::Object => crate::object_menu::rows(None),
+        Which::Infinimesh => crate::infinimesh_menu::ROWS.to_vec(),
     }
 }
 
@@ -130,6 +132,7 @@ impl HeaderMenu {
         match self.which {
             Which::View => crate::view_menu::rows(&self.view),
             Which::Object => crate::object_menu::rows(self.object_type),
+            Which::Infinimesh => crate::infinimesh_menu::ROWS.to_vec(),
             w => rows_of(w, dyntopo),
         }
     }

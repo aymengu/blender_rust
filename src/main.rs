@@ -164,6 +164,7 @@ mod material_tab_layout;
 mod math_ray_aabb;
 mod mesh;
 mod infinimesh;
+mod infinimesh_menu;
 mod infinimesh_mode;
 #[allow(dead_code)]
 mod mesh_bevel_edge;
@@ -631,6 +632,7 @@ fn header_menu_of(action: view3d_header::Action) -> Option<header_menu::Which> {
         Action::MenuView => Some(header_menu::Which::View),
         Action::MenuSelect => Some(header_menu::Which::Select),
         Action::MenuObject => Some(header_menu::Which::Object),
+        Action::MenuInfinimesh => Some(header_menu::Which::Infinimesh),
         _ => None,
     }
 }
@@ -1265,7 +1267,11 @@ impl ApplicationHandler for App {
                     let size = gfx.window.inner_size();
                     match m.click(user, [size.width as i32, size.height as i32], false, self.cursor) {
                         header_menu::Click::Run(row) => {
-                            if let (Some(cmd), Some(layout)) = (header_menu::view_command_of_row(&row), self.layout.as_ref()) {
+                            if let Some(n) = infinimesh_menu::quads_of_row(&row) {
+                                /* `infinimesh.set_quads`: the budget of the display mesh. */
+                                self.scene.infinimesh_budget = n;
+                                self.taa = taa::TaaState::default();
+                            } else if let (Some(cmd), Some(layout)) = (header_menu::view_command_of_row(&row), self.layout.as_ref()) {
                                 /* The View menu: the same view changes as the NUMPAD / HOME keymap items, animated. */
                                 let win = [layout.main.size_x() + 1, layout.main.size_y() + 1];
                                 smooth_finish(&mut self.rv3d, &mut self.smooth);
@@ -1440,7 +1446,7 @@ impl ApplicationHandler for App {
                         /* Opens the Add menu below the button, like Shift + A does at the cursor. */
                         Some(Action::MenuAdd) => self.add_menu = anchor,
                         /* The sculpt mode pull-downs (`VIEW3D_MT_sculpt`, `VIEW3D_MT_mask`, `VIEW3D_MT_face_sets`). */
-                        Some(a @ (Action::MenuSculpt | Action::MenuMask | Action::MenuFaceSets | Action::MenuView | Action::MenuSelect | Action::MenuObject)) => {
+                        Some(a @ (Action::MenuSculpt | Action::MenuMask | Action::MenuFaceSets | Action::MenuView | Action::MenuSelect | Action::MenuObject | Action::MenuInfinimesh)) => {
                             let stroke_mode = self.sculpt.is_some();
                             /* `context.object.type` of `VIEW3D_MT_object.draw`. */
                             let object_type = self.scene.active_object().map(|o| match o.data {
