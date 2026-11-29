@@ -393,3 +393,20 @@ mod cull_model_tests {
         assert!(3 * levels + 1 <= 128, "stack bound {}", 3 * levels + 1);
     }
 }
+
+#[cfg(test)]
+mod trillion_scale_tests {
+    use super::*;
+
+    #[test]
+    fn queue_capacity_clamps_for_huge_patch_counts() {
+        assert_eq!(node_queue_capacity(u32::MAX, u32::MAX), 1 << 24);
+        assert_eq!(node_queue_capacity(0, 0), 1024);
+    }
+
+    #[test]
+    fn phase2_sizes_do_not_overflow_at_max() {
+        let (a, b) = phase2_sizes(u32::MAX, u32::MAX, true);
+        assert!(a > 0 && b == u32::MAX as u64 * 4);
+    }
+}

@@ -1462,3 +1462,25 @@ pub fn self_info_from_patch(p: &[Vec3; 4], n: &[Vec3; 4], disp_max: f32) -> Patc
     }
     PatchSelfInfo { geom_err: fin(geom_err), disp_max: fin(disp_max), curvature: fin(ang * 0.25), uncertainty: 0, tile_state: 0, age_frames: 0 }
 }
+
+#[cfg(test)]
+mod trillion_scale_tests {
+    use super::*;
+
+    #[test]
+    fn level_quads_finite_and_monotone_to_level_100() {
+        let mut prev = 0.0;
+        for l in 0..=100u32 {
+            let q = level_quads(l);
+            assert!(q.is_finite() && q >= prev);
+            prev = q;
+        }
+    }
+
+    #[test]
+    fn trillion_patches_total_stays_finite() {
+        let levels = vec![20u32; 1_000_000];
+        let total = levels_quads(&levels);
+        assert!(total.is_finite() && total > 1e12);
+    }
+}
