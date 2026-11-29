@@ -128,6 +128,7 @@ mod particle_distribute;
 mod bli_rand;
 mod gp_simplify;
 mod gp_corners;
+mod gp_merge_dist;
 mod eevee_sampling_state;
 mod sculpt_dyntopo_layout;
 mod sculpt_remesh_layout;
