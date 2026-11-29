@@ -486,6 +486,8 @@ struct Band<'a> {
     y1: i32,
     depth: &'a mut [f32],
     ids: &'a mut [u32],
+    /// Indices into the frame's jobs of the triangles that touch this band, in submission order.
+    list: Vec<u32>,
 }
 
 /// Everything a band needs that is the same for all bands.
@@ -504,7 +506,9 @@ struct BandCtx<'a> {
 /// less path of `Target::triangle()`, so any band split gives the same image.
 fn raster_band(ctx: &BandCtx, band: &mut Band, jobs: &[Job]) {
     let (rw, rh) = (ctx.rw, ctx.rh);
-    for job in jobs {
+    let list = std::mem::take(&mut band.list);
+    for &ji in &list {
+        let job = &jobs[ji as usize];
         let (t, ns, area) = (&job.t, &job.ns, job.area);
         let min_y = t[0][1].min(t[1][1]).min(t[2][1]);
         let max_y = t[0][1].max(t[1][1]).max(t[2][1]);
@@ -568,6 +572,26 @@ fn raster_band(ctx: &BandCtx, band: &mut Band, jobs: &[Job]) {
     }
 }
 
+/// For every band of `band_rows` rows, the indices (in submission order) of the jobs whose rows overlap it. A band then
+/// only visits its own triangles instead of skipping through all of them (`raster_band` still clips exactly, so the
+/// image is the same as visiting every job).
+fn bin_jobs(jobs: &[Job], band_rows: i32, rh: i32) -> Vec<Vec<u32>> {
+    let nb = ((rh + band_rows - 1) / band_rows).max(1) as usize;
+    let mut lists: Vec<Vec<u32>> = vec![Vec::new(); nb];
+    for (i, job) in jobs.iter().enumerate() {
+        let t = &job.t;
+        let y0 = (t[0][1].min(t[1][1]).min(t[2][1]).floor() as i32).max(0);
+        let y1 = (t[0][1].max(t[1][1]).max(t[2][1]).ceil() as i32).min(rh - 1);
+        if y0 > y1 {
+            continue;
+        }
+        for k in (y0 / band_rows)..=(y1 / band_rows) {
+            lists[k as usize].push(i as u32);
+        }
+    }
+    lists
+}
+
 /// How many threads the bands are spread over.
 fn default_threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get()).min(8)
@@ -588,6 +612,7 @@ impl Target<'_> {
         let out = OutPtr(self.buf.as_mut_ptr(), self.buf.len());
         let ctx = BandCtx { rv3d, lightings: &self.lightings, out, width: self.width, height: self.height, region: self.region, rw, rh };
         let rows = (band_rows * rw) as usize;
+        let mut lists = bin_jobs(&jobs, band_rows, rh);
         let mut bands: Vec<Band> = self
             .depth
             .chunks_mut(rows)
@@ -595,7 +620,7 @@ impl Target<'_> {
             .enumerate()
             .map(|(k, (depth, ids))| {
                 let y0 = k as i32 * band_rows;
-                Band { y0, y1: (y0 + band_rows).min(rh), depth, ids }
+                Band { y0, y1: (y0 + band_rows).min(rh), depth, ids, list: std::mem::take(&mut lists[k]) }
             })
             .collect();
         if threads == 1 {
@@ -741,7 +766,8 @@ pub fn draw_scene_threads(buf: &mut [u32], width: usize, height: usize, region: 
         }),
         lightings: Vec::new(),
         cur_light: 0,
-        jobs: Vec::new(),
+        /* Sized up front: the list holds ~100 bytes per triangle and would otherwise be regrown and re-faulted every frame. */
+        jobs: Vec::with_capacity(scene.objects.iter().filter(|o| !o.hidden).filter_map(|o| o.evaluated()).map(|m| m.faces.iter().map(|f| f.len().saturating_sub(2)).sum::<usize>()).sum::<usize>().min(1 << 21)),
     };
 
     let live: Vec<u32> = scene.objects.iter().map(|o| o.id as u32).collect();
@@ -1008,6 +1034,18 @@ mod tests {
         let hash = buf.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &p| (h ^ p as u64).wrapping_mul(0x100_0000_01b3));
         println!("PINNED_HASH {hash:#x}");
         assert_eq!(hash, 0xa50125ac6814a7d9);
+    }
+
+    fn job_at(y0: f32, y1: f32) -> Job {
+        Job { t: [[0.0, y0, 0.5], [4.0, y0, 0.5], [0.0, y1, 0.5]], ns: [[0.0, 0.0, 1.0]; 3], area: 1.0, id: 1, light: 0, mask: [0.0; 3] }
+    }
+
+    #[test]
+    fn jobs_are_binned_into_the_bands_they_touch() {
+        /* rh 32, bands of 8 rows: 0..8, 8..16, 16..24, 24..32. */
+        let jobs = [job_at(1.0, 3.0), job_at(6.0, 17.0), job_at(30.0, 40.0), job_at(-9.0, -2.0), job_at(9.0, 10.0)];
+        let l = bin_jobs(&jobs, 8, 32);
+        assert_eq!(l, vec![vec![0, 1], vec![1, 4], vec![1], vec![2]]);
     }
 
     /// The band split and the thread count do not change the image, the depth or the id buffer.
