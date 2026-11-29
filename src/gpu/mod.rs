@@ -10,4 +10,5 @@ pub mod solid_pass;
 pub mod solid_shader;
 pub mod target;
 pub mod timer;
+pub mod viewport;
 pub mod uniforms;
