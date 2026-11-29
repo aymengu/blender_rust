@@ -152,8 +152,8 @@ impl SolidPass {
         let w = width as usize;
         Some(Frame {
             pixels: rgba_to_xrgb(&rgba),
-            ids: flip_rows(&bytemuck::pod_collect_to_vec::<u8, u32>(&id_bytes), w),
-            depth: flip_rows(&bytemuck::pod_collect_to_vec::<u8, u32>(&depth_bytes).into_iter().map(f32::from_bits).collect::<Vec<f32>>(), w),
+            ids: flip_rows(&id_bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<u32>>(), w),
+            depth: flip_rows(&depth_bytes.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect::<Vec<f32>>(), w),
         })
     }
 }
