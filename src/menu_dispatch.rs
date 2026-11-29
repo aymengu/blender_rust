@@ -142,6 +142,10 @@ pub fn command_of(idname: &str, props: &[(&str, &str)]) -> Option<Command> {
             "INFLATE" => Some(Command::MeshFilter(crate::sculpt_mesh_filter::FilterType::Inflate)),
             "SPHERE" => Some(Command::MeshFilter(crate::sculpt_mesh_filter::FilterType::Sphere)),
             "RANDOM" => Some(Command::MeshFilter(crate::sculpt_mesh_filter::FilterType::Random)),
+            "SMOOTH" => Some(Command::MeshFilter(crate::sculpt_mesh_filter::FilterType::Smooth)),
+            "RELAX" => Some(Command::MeshFilter(crate::sculpt_mesh_filter::FilterType::Relax)),
+            "SURFACE_SMOOTH" => Some(Command::MeshFilter(crate::sculpt_mesh_filter::FilterType::SurfaceSmooth)),
+            "ENHANCE_DETAILS" => Some(Command::MeshFilter(crate::sculpt_mesh_filter::FilterType::EnhanceDetails)),
             _ => None,
         },
         "object.select_all" => match prop(props, "action")?.as_str() {
@@ -385,7 +389,16 @@ mod tests {
     #[test]
     fn inflate_filter_row_maps_to_the_modal() {
         assert_eq!(command_of("sculpt.mesh_filter", &[("type", "INFLATE")]), Some(Command::MeshFilter(crate::sculpt_mesh_filter::FilterType::Inflate)));
-        assert_eq!(command_of("sculpt.mesh_filter", &[("type", "SMOOTH")]), None);
+        assert_eq!(command_of("sculpt.mesh_filter", &[("type", "SHARPEN")]), None);
+    }
+
+    #[test]
+    fn smoothing_filter_rows_map_to_the_modal() {
+        use crate::sculpt_mesh_filter::FilterType as F;
+        for (t, k) in [("SMOOTH", F::Smooth), ("RELAX", F::Relax), ("SURFACE_SMOOTH", F::SurfaceSmooth), ("ENHANCE_DETAILS", F::EnhanceDetails)] {
+            assert_eq!(command_of("sculpt.mesh_filter", &[("type", t)]), Some(Command::MeshFilter(k)), "{t}");
+        }
+        assert!(crate::sculpt_mesh_filter::is_continuous(F::Smooth) && !crate::sculpt_mesh_filter::is_continuous(F::EnhanceDetails));
     }
 
     #[test]
