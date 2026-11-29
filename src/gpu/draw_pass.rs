@@ -5,7 +5,7 @@
 //! Layout, offsets and index data are plain functions so they are testable without a GPU.
 
 use super::context::GpuContext;
-use super::draw_args::{index_count, record_offset, LEVELS};
+use super::draw_args::{record_offset, LEVELS};
 use wgpu::util::DeviceExt;
 
 /// Byte stride of one `LevelU` in the dynamic-offset uniform buffer (the usual `min_uniform_buffer_offset_alignment`).
@@ -144,6 +144,7 @@ impl DrawPass {
 
 #[cfg(test)]
 mod tests {
+    use super::super::draw_args::index_count;
     use super::*;
     use naga::{front::wgsl, valid::{Capabilities, ValidationFlags, Validator}, ShaderStage};
 
