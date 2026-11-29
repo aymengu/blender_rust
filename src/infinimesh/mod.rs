@@ -10,4 +10,5 @@ pub mod displacement;
 pub mod gpu_brush;
 pub mod patch;
 pub mod shaders;
+pub mod stats;
 pub mod subdivision;
