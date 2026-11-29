@@ -16,6 +16,8 @@ pub fn display_mesh(mesh: &Mesh, min_quads: usize) -> Option<Mesh> {
 
 /// Pixels one display quad should span on screen (the Infinimesh tile-error target, here for the CPU preview).
 pub const TARGET_QUAD_PX: f32 = 8.0;
+/// Frame time the governor holds (`Scene::govern_infinimesh`).
+pub const TARGET_FRAME_MS: f32 = 8.0;
 /// Fewest quads the display mesh is refined to.
 pub const MIN_BUDGET: usize = 64;
 

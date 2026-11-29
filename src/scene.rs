@@ -374,6 +374,8 @@ pub struct Scene {
     pub infinimesh_budget: usize,
     /// Pixels the active object spans on screen (0 = unknown); `update_eval` sizes the display mesh from it.
     pub infinimesh_screen_px: f32,
+    /// Ceiling that the frame-time governor puts on the quad budget (`govern_infinimesh`); `usize::MAX` = none yet.
+    pub infinimesh_gov: usize,
     /// Local View (`VIEW3D_OT_localview`): the ids of the objects this mode hid, `None` outside of it. They are kept
     /// apart from the objects the user hid, so leaving gives back exactly the former.
     local_view: Option<Vec<u32>>,
@@ -390,7 +392,7 @@ impl Default for Scene {
 impl Scene {
     /// The factory startup scene.
     pub fn startup() -> Scene {
-        let mut s = Scene { objects: Vec::new(), active: None, next_id: 0, undo: Vec::new(), redo: Vec::new(), select_seed: 0, frame: 1, infinimesh_view: false, infinimesh_budget: INFINIMESH_QUADS, infinimesh_screen_px: 0.0, local_view: None, materials: vec![crate::material::Material::new("Material")] };
+        let mut s = Scene { objects: Vec::new(), active: None, next_id: 0, undo: Vec::new(), redo: Vec::new(), select_seed: 0, frame: 1, infinimesh_view: false, infinimesh_budget: INFINIMESH_QUADS, infinimesh_screen_px: 0.0, infinimesh_gov: usize::MAX, local_view: None, materials: vec![crate::material::Material::new("Material")] };
         let deg = std::f32::consts::PI / 180.0;
         let camera = s.new_object("Camera", ObjectData::Camera);
         camera.loc = [7.358_891, -6.925_791, 4.958_309];
@@ -760,11 +762,21 @@ impl Scene {
         self.selected().count()
     }
 
+    /// Feeds the last frame time to the governor: slow frames halve the Infinimesh quad ceiling, fast ones double it
+    /// back up to `infinimesh_budget` (`infinimesh::governor`). No-op outside Infinimesh Mode.
+    pub fn govern_infinimesh(&mut self, frame_ms: f32) {
+        if !self.infinimesh_view {
+            return;
+        }
+        let cap = self.infinimesh_budget.max(crate::infinimesh_mode::MIN_BUDGET);
+        self.infinimesh_gov = crate::infinimesh::governor::next_budget(self.infinimesh_gov.min(cap), frame_ms, crate::infinimesh_mode::TARGET_FRAME_MS, crate::infinimesh_mode::MIN_BUDGET, cap);
+    }
+
     /// Builds the subdivided meshes the modifier stack needs; call before drawing.
     pub fn update_eval(&mut self) {
         self.refresh_parents();
         for i in 0..self.objects.len() {
-            let want = if self.infinimesh_view && self.active == Some(self.objects[i].id) && self.objects[i].mesh().is_some() { crate::infinimesh_mode::view_budget(self.infinimesh_screen_px, crate::infinimesh_mode::TARGET_QUAD_PX, self.infinimesh_budget) } else { 0 };
+            let want = if self.infinimesh_view && self.active == Some(self.objects[i].id) && self.objects[i].mesh().is_some() { crate::infinimesh_mode::view_budget(self.infinimesh_screen_px, crate::infinimesh_mode::TARGET_QUAD_PX, self.infinimesh_budget.min(self.infinimesh_gov)) } else { 0 };
             if self.objects[i].infinimesh_quads != want {
                 self.objects[i].infinimesh_quads = want;
                 self.objects[i].eval = None;
@@ -3265,6 +3277,25 @@ mod tests {
         s.infinimesh_view = false;
         s.update_eval();
         assert_eq!(s.active_object().unwrap().evaluated().unwrap().faces.len(), 6);
+    }
+
+    #[test]
+    fn slow_frames_shrink_the_infinimesh_budget_and_fast_frames_restore_it() {
+        let mut s = Scene::startup();
+        s.govern_infinimesh(1000.0);
+        assert_eq!(s.infinimesh_gov, usize::MAX, "off: untouched");
+        s.infinimesh_view = true;
+        s.infinimesh_budget = 4096;
+        s.govern_infinimesh(100.0);
+        assert_eq!(s.infinimesh_gov, 2048);
+        s.govern_infinimesh(100.0);
+        assert_eq!(s.infinimesh_gov, 1024);
+        s.update_eval();
+        assert_eq!(s.active_object().unwrap().evaluated().unwrap().faces.len(), 1536);
+        for _ in 0..10 {
+            s.govern_infinimesh(0.01);
+        }
+        assert_eq!(s.infinimesh_gov, 4096, "never above the budget");
     }
 
     #[test]
