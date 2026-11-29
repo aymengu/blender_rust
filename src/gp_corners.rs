@@ -192,7 +192,7 @@ mod tests {
 
     #[test]
     fn right_angle_detected() {
-        let c = polyline_detect_corners(&lshape(), 1.0, 3.0, 32, 1.0);
+        let c = polyline_detect_corners(&lshape(), 1.0, 3.0, 32, 0.5);
         assert_eq!(c, vec![0, 10, 20]);
     }
 
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn threshold_respected_and_trivial_inputs() {
-        assert!(polyline_detect_corners(&lshape(), 1.0, 3.0, 32, 2.5).is_empty());
+        assert!(polyline_detect_corners(&lshape(), 1.0, 3.0, 32, 1.2).is_empty());
         assert!(polyline_detect_corners(&[], 1.0, 3.0, 32, 1.0).is_empty());
         assert_eq!(polyline_detect_corners(&[[0.0, 0.0]], 1.0, 3.0, 32, 1.0), vec![0]);
     }
