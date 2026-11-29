@@ -2775,11 +2775,20 @@ impl Scene {
                 continue;
             }
             let m = o.world_matrix();
-            let world: Vec<V3> = mesh.verts.iter().map(|&v| mat4_mul_point(&m, v)).collect();
-            for (_, [a, b, c]) in mesh.triangles() {
-                if let Some(t) = ray_triangle(near, dir, world[a as usize], world[b as usize], world[c as usize]) {
-                    if best.is_none_or(|(bt, _)| t < bt) {
-                        best = Some((t, o.id));
+            /* The ray goes into object space once (the hit distance is the same along the unnormalised direction)
+             * instead of moving every vertex to world space; no per-pick vertex or triangle lists. */
+            let inv = crate::view3d::invert_m4_m4(&m);
+            let (lo_o, lo_d) = (mat4_mul_point(&inv, near), mat4_mul_dir(&inv, dir));
+            let finite = lo_o.iter().chain(lo_d.iter()).all(|v| v.is_finite());
+            let world: Vec<V3> = if finite { Vec::new() } else { mesh.verts.iter().map(|&v| mat4_mul_point(&m, v)).collect() };
+            let (origin, ray, verts): (V3, V3, &[V3]) = if finite { (lo_o, lo_d, &mesh.verts) } else { (near, dir, &world) };
+            for face in &mesh.faces {
+                for k in 1..face.len().saturating_sub(1) {
+                    let (a, b, c) = (verts[face[0] as usize], verts[face[k] as usize], verts[face[k + 1] as usize]);
+                    if let Some(t) = ray_triangle(origin, ray, a, b, c) {
+                        if best.is_none_or(|(bt, _)| t < bt) {
+                            best = Some((t, o.id));
+                        }
                     }
                 }
             }
@@ -3351,6 +3360,53 @@ mod tests {
         let s = Scene::startup();
         assert_eq!(s.pick(&rv3d, w, h, [100, 50]), Some(s.objects[1].id));
         assert_eq!(s.pick(&rv3d, w, h, [2, 2]), None);
+    }
+
+    /* The object space ray gives the same object as casting against world space triangles, on rotated and scaled meshes. */
+    #[test]
+    fn picking_matches_world_space_brute_force() {
+        let (w, h) = (120, 80);
+        let mut rv3d = RegionView3D::default();
+        rv3d.viewquat = crate::view3d::STARTUP_VIEWQUAT;
+        rv3d.update(&View3D::default(), w, h);
+        let mut s = Scene::startup();
+        let a = s.add_primitive(Primitive::UvSphere, [1.5, 0.5, 0.2]);
+        let b = s.add_primitive(Primitive::UvSphere, [-1.0, -0.5, 0.0]);
+        for (id, rot, scale) in [(a, [0.4, 0.7, 0.1], [0.6, 1.4, 0.9]), (b, [1.0, 0.2, 2.0], [1.2, 0.5, 1.0])] {
+            let o = s.objects.iter_mut().find(|o| o.id == id).unwrap();
+            o.rot = rot;
+            o.scale = scale;
+        }
+        let brute = |x: i32, y: i32| {
+            let near = rv3d.unproject_v3(w, h, x as f32 + 0.5, y as f32 + 0.5, 0.0)?;
+            let far = rv3d.unproject_v3(w, h, x as f32 + 0.5, y as f32 + 0.5, 1.0)?;
+            let d = sub(far, near);
+            let len = dot(d, d).sqrt();
+            let d = [d[0] / len, d[1] / len, d[2] / len];
+            let mut best: Option<(f32, u32)> = None;
+            for o in s.objects.iter().filter(|o| !o.hidden) {
+                let Some(mesh) = o.evaluated() else { continue };
+                let m = o.world_matrix();
+                for (_, [i, j, k]) in mesh.triangles() {
+                    let v = |n: u32| mat4_mul_point(&m, mesh.verts[n as usize]);
+                    if let Some(t) = ray_triangle(near, d, v(i), v(j), v(k)) {
+                        if best.is_none_or(|(bt, _)| t < bt) {
+                            best = Some((t, o.id));
+                        }
+                    }
+                }
+            }
+            best.map(|(_, id)| id)
+        };
+        let mut hits = 0;
+        for y in (0..h).step_by(5) {
+            for x in (0..w).step_by(5) {
+                let got = s.pick(&rv3d, w, h, [x, y]);
+                assert_eq!(got, brute(x, y), "pixel {x},{y}");
+                hits += got.is_some() as i32;
+            }
+        }
+        assert!(hits > 10, "hits {hits}");
     }
 
     #[test]
