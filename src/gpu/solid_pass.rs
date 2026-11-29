@@ -9,6 +9,26 @@ use wgpu::util::DeviceExt;
 
 const COLOR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+const IDS: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
+/* The depth goes out as f32 bits through a colour target: not every device can copy a depth texture to a buffer,
+   and R32Float is not renderable everywhere. */
+const DEPTH_OUT: wgpu::TextureFormat = wgpu::TextureFormat::R32Uint;
+
+/// What a frame gives back. `pixels` are top-down like the softbuffer; `ids` (object id + 1, 0 = none) and `depth`
+/// (NDC z, 1 = far) are bottom-up like `workbench::SceneRender`, `width * height` each.
+pub struct Frame {
+    pub pixels: Vec<u32>,
+    pub ids: Vec<u32>,
+    pub depth: Vec<f32>,
+}
+
+/// Reverses the row order (GPU readbacks start at the top row, the CPU id and depth buffers at the bottom one).
+pub fn flip_rows<T: Copy>(v: &[T], width: usize) -> Vec<T> {
+    if width == 0 {
+        return Vec::new();
+    }
+    v.chunks_exact(width).rev().flatten().copied().collect()
+}
 
 /// RGBA bytes to softbuffer pixels (`0x00RRGGBB`).
 pub fn rgba_to_xrgb(rgba: &[u8]) -> Vec<u32> {
@@ -48,7 +68,7 @@ impl SolidPass {
                 module: &module,
                 entry_point: "fs",
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format: COLOR, blend: None, write_mask: wgpu::ColorWrites::ALL }), Some(wgpu::ColorTargetState { format: IDS, blend: None, write_mask: wgpu::ColorWrites::ALL }), Some(wgpu::ColorTargetState { format: DEPTH_OUT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
             }),
             primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: true, depth_compare: wgpu::CompareFunction::Less, stencil: Default::default(), bias: Default::default() }),
@@ -61,6 +81,11 @@ impl SolidPass {
 
     /// Draws `data` at `width` x `height` over `background` (RGB) and returns the `width * height` pixels.
     pub fn render(&self, gpu: &GpuContext, data: &SolidData, u: &SolidUniforms, width: u32, height: u32, background: [f64; 3]) -> Option<Vec<u32>> {
+        self.render_frame(gpu, data, u, width, height, background).map(|f| f.pixels)
+    }
+
+    /// `render` with the object ids and the depth.
+    pub fn render_frame(&self, gpu: &GpuContext, data: &SolidData, u: &SolidUniforms, width: u32, height: u32, background: [f64; 3]) -> Option<Frame> {
         if width == 0 || height == 0 {
             return None;
         }
@@ -69,17 +94,20 @@ impl SolidPass {
         let tex = |format, usage| d.create_texture(&wgpu::TextureDescriptor { label: None, size, mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format, usage, view_formats: &[] });
         let color = tex(COLOR, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
         let depth = tex(DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT);
-        let (cv, dv) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+        let zout = tex(DEPTH_OUT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+        let ids = tex(IDS, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+        let (cv, dv, iv, zv) = (color.create_view(&Default::default()), depth.create_view(&Default::default()), ids.create_view(&Default::default()), zout.create_view(&Default::default()));
         let ubo = d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::bytes_of(u), usage: wgpu::BufferUsages::UNIFORM });
         let bind = d.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout: &self.layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: ubo.as_entire_binding() }] });
-        let readback = d.create_buffer(&wgpu::BufferDescriptor { label: None, size: buffer_size(width, height), usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let rb = || d.create_buffer(&wgpu::BufferDescriptor { label: None, size: buffer_size(width, height), usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+        let (readback, id_rb, depth_rb) = (rb(), rb(), rb());
         let vbo = (!data.vertices.is_empty()).then(|| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&data.vertices), usage: wgpu::BufferUsages::VERTEX }));
         let ibo = (!data.indices.is_empty()).then(|| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: bytemuck::cast_slice(&data.indices), usage: wgpu::BufferUsages::INDEX }));
         let mut enc = d.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("solid"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &cv, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: background[0], g: background[1], b: background[2], a: 1.0 }), store: wgpu::StoreOp::Store } })],
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &cv, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: background[0], g: background[1], b: background[2], a: 1.0 }), store: wgpu::StoreOp::Store } }), Some(wgpu::RenderPassColorAttachment { view: &iv, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store } }), Some(wgpu::RenderPassColorAttachment { view: &zv, resolve_target: None, ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 1.0f32.to_bits() as f64, g: 0.0, b: 0.0, a: 0.0 }), store: wgpu::StoreOp::Store } })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment { view: &dv, depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }), stencil_ops: None }),
                 timestamp_writes: None,
                 occlusion_query_set: None,
@@ -92,22 +120,41 @@ impl SolidPass {
                 pass.draw_indexed(0..data.indices.len() as u32, 0, 0..1);
             }
         }
-        enc.copy_texture_to_buffer(
-            wgpu::ImageCopyTexture { texture: &color, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::ImageCopyBuffer { buffer: &readback, layout: wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(padded_bytes_per_row(width)), rows_per_image: Some(height) } },
-            size,
-        );
+        let layout = wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(padded_bytes_per_row(width)), rows_per_image: Some(height) };
+        for (tx, aspect, buf) in [(&color, wgpu::TextureAspect::All, &readback), (&ids, wgpu::TextureAspect::All, &id_rb), (&zout, wgpu::TextureAspect::All, &depth_rb)] {
+            enc.copy_texture_to_buffer(
+                wgpu::ImageCopyTexture { texture: tx, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect },
+                wgpu::ImageCopyBuffer { buffer: buf, layout },
+                size,
+            );
+        }
         gpu.queue.submit([enc.finish()]);
-        let slice = readback.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |r| {
-            let _ = tx.send(r);
-        });
+        let receivers: Vec<_> = [&readback, &id_rb, &depth_rb]
+            .into_iter()
+            .map(|b| {
+                let (tx, rx) = std::sync::mpsc::channel();
+                b.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+                    let _ = tx.send(r);
+                });
+                rx
+            })
+            .collect();
         d.poll(wgpu::Maintain::Wait);
-        rx.recv().ok()?.ok()?;
-        let rgba = unpad_rows(&slice.get_mapped_range(), width, height);
-        readback.unmap();
-        Some(rgba_to_xrgb(&rgba))
+        for rx in &receivers {
+            rx.recv().ok()?.ok()?;
+        }
+        let read = |b: &wgpu::Buffer| {
+            let bytes = unpad_rows(&b.slice(..).get_mapped_range(), width, height);
+            b.unmap();
+            bytes
+        };
+        let (rgba, id_bytes, depth_bytes) = (read(&readback), read(&id_rb), read(&depth_rb));
+        let w = width as usize;
+        Some(Frame {
+            pixels: rgba_to_xrgb(&rgba),
+            ids: flip_rows(&bytemuck::pod_collect_to_vec::<u8, u32>(&id_bytes), w),
+            depth: flip_rows(&bytemuck::pod_collect_to_vec::<u8, u32>(&depth_bytes).into_iter().map(f32::from_bits).collect::<Vec<f32>>(), w),
+        })
     }
 }
 
@@ -117,6 +164,12 @@ mod tests {
     use crate::gpu::solid_mesh::build;
     use crate::mesh::Mesh;
     use glam::{Mat4, Vec3};
+
+    #[test]
+    fn rows_flip_bottom_up() {
+        assert_eq!(flip_rows(&[1, 2, 3, 4, 5, 6], 2), vec![5, 6, 3, 4, 1, 2]);
+        assert!(flip_rows::<u8>(&[1], 0).is_empty());
+    }
 
     #[test]
     fn rgba_converts_to_xrgb() {
@@ -134,5 +187,9 @@ mod tests {
         assert_eq!(px.len(), 64 * 64);
         assert_ne!(px[32 * 64 + 32], 0, "cube in the centre");
         assert_eq!(px[0], 0, "background corner");
+        let f = pass.render_frame(&gpu, &build(&Mesh::cube(2.0)), &u, 64, 64, [0.0, 0.0, 0.0]).expect("frame");
+        assert_eq!((f.ids.len(), f.depth.len()), (64 * 64, 64 * 64));
+        assert_eq!((f.ids[32 * 64 + 32], f.ids[0]), (0, 0), "build() carries id 0");
+        assert!(f.depth[32 * 64 + 32] < 1.0 && f.depth[0] == 1.0);
     }
 }
